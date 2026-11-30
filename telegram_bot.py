@@ -3,7 +3,6 @@ import asyncio
 import os
 import secrets
 import sys
-from urllib.parse import quote
 
 import httpx
 from dotenv import load_dotenv
@@ -20,7 +19,7 @@ HELP = """\
 /weekly - find this week's most interesting AI and technology research and draft a LinkedIn post about it
 /weekly <focus> - the same, focused on a topic, for example: /weekly robotics
 
-Each draft comes with buttons: Post to LinkedIn, Open in LinkedIn (to edit or save as a draft there without posting), Revise, or Discard. Nothing is posted until you confirm.
+Each draft comes with buttons: Post to LinkedIn, Open in LinkedIn (copy the post into LinkedIn's editor to edit or save as a draft), Revise, or Discard. Nothing is posted until you confirm.
 
 /linkedin <topic> - see what people are posting on LinkedIn about a topic
 Any other message - research a technical question with Gemini and Microsoft Learn\
@@ -239,24 +238,34 @@ async def handle_button(bot: TelegramBot, agent: ResearchAgent, query: dict) -> 
         await publish(bot, chat_id, message)
 
 
-COMPOSE_LINK_TEXT = "Open this draft in LinkedIn"
-COMPOSE_NOTE = (
-    "\n\nIt opens LinkedIn's post editor with the text filled in. Edit it there, then post it, "
-    "or close the editor and choose Save as draft. Nothing is published until you do. "
-    "If your phone opens the LinkedIn app without the text, open the link in a browser instead."
-)
+# LinkedIn's API cannot create drafts and its editor link no longer accepts prefilled
+# text, so the bot hands over the post as a tap-to-copy block plus a link to the editor.
+COMPOSE_URL = "https://www.linkedin.com/feed/?shareActive=true"
+COMPOSE_STEPS = [
+    ("1. Tap the post below to copy it.\n2. ", None),
+    ("Open LinkedIn's post editor", COMPOSE_URL),
+    (" and paste it.\n3. Edit it if you like, then post it, or close the editor and choose "
+     "Save as draft. Nothing is published until you do.\n\n", None),
+]
 
 
-def compose_url(text: str) -> str:
-    """LinkedIn's share link that opens the post editor with the text filled in."""
-    return "https://www.linkedin.com/feed/?shareActive=true&text=" + quote(text, safe="")
+def utf16_len(text: str) -> int:
+    """Telegram measures entity offsets in UTF-16 code units."""
+    return len(text.encode("utf-16-le")) // 2
 
 
 async def send_compose_link(bot: TelegramBot, chat_id: int, message: dict) -> None:
-    # A text link keeps the long URL out of the visible message.
+    post = message.get("text", "")
+    text, entities = "", []
+    for part, url in COMPOSE_STEPS:
+        if url:
+            entities.append({"type": "text_link", "offset": utf16_len(text), "length": utf16_len(part), "url": url})
+        text += part
+    # A code block shows a copy button in Telegram, and tapping it copies the whole post.
+    entities.append({"type": "pre", "offset": utf16_len(text), "length": utf16_len(post), "language": "LinkedIn post"})
+    text += post
     await bot.send(
-        chat_id, COMPOSE_LINK_TEXT + COMPOSE_NOTE,
-        entities=[{"type": "text_link", "offset": 0, "length": len(COMPOSE_LINK_TEXT), "url": compose_url(message.get("text", ""))}],
+        chat_id, text, entities=entities,
         link_preview_options={"is_disabled": True},
         reply_parameters={"message_id": message["message_id"]},
     )
