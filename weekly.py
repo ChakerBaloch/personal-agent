@@ -1,8 +1,13 @@
 """Find the week's most interesting AI and technology research and draft a LinkedIn post.
 
-Step 1 asks Gemini, with Google Search, for recent research and keeps the web sources
-that Google returned. Step 2 picks one finding and writes the post. The link in the post
-is always one of the Google sources, never a URL the model typed.
+1. Find: Gemini searches Google for recent research, favoring work developers can act on.
+2. Pick: Gemini chooses one finding from the sources Google returned.
+3. Read: Gemini reads the chosen page and writes a fact sheet of specifics.
+4. Write: Gemini writes the post from the fact sheet, following the style guide.
+5. Fact-check: every claim is checked against the fact sheet and fixed or removed.
+6. Style check: the post is scanned for AI cliches and format problems, and rewritten once if needed.
+
+The link in the post is always one of the Google sources, never a URL the model typed.
 """
 import argparse
 import asyncio
@@ -25,31 +30,17 @@ FIND_PROMPT = """\
 Today is {today}. Search the web for the most interesting AI and technology research \
 published between {since} and {today}.{focus}
 
-Prefer primary sources: arXiv and other papers, peer-reviewed journals, and official \
-announcements from research labs and universities. Skip product marketing, funding \
-news, and opinion pieces.
+Favor research a software developer or ML engineer can act on or learn from: new models \
+or techniques with released code or weights, benchmarks and evaluations, developer tools, \
+AI agents and coding, systems and efficiency results, and security findings.
 
-List up to 5 findings. For each give the title, who published it, the publication \
-date, a two-sentence summary of what is new, and one sentence on why it matters to \
-working professionals. Only include findings published in that date range.\
-"""
+Prefer primary sources: arXiv and other papers, and official research pages from labs \
+and universities. Skip product marketing, funding news, and opinion pieces.
 
-PICK_INSTRUCTION = """\
-You are a ghostwriter for a technology professional who shares notable AI and \
-technology research on LinkedIn. You write clearly for a professional audience, \
-explain research in plain language, and never overstate results. Use only facts \
-from the material provided: never invent numbers, quotes, names, or claims.\
-"""
-
-POST_RULES = """\
-Post rules:
-- First line is a hook of at most 15 words that makes a professional want to read on.
-- Then 2 to 3 short paragraphs: what the researchers did and found, in plain language, \
-and why it matters in practice.
-- Say who published the research. The author is sharing it, not claiming it.
-- End with one question that invites discussion, then 3 relevant hashtags.
-- Plain text only: no Markdown, no bold, at most 2 emoji, no links (the link is added separately).
-- Between 600 and 1,300 characters.\
+List up to 6 findings. For each give the title, who published it, the publication date, \
+what is new in two sentences, the most concrete result (a number if there is one), and \
+whether code, weights, or a demo is available. Only include findings published in that \
+date range.\
 """
 
 PICK_PROMPT = """\
@@ -59,16 +50,108 @@ Research findings from a web search (citation numbers refer to the sources list)
 Sources:
 {sources}
 
-Choose the single most interesting finding for a LinkedIn audience, preferring one \
-whose source is the research itself (a paper or the lab's own page) over news coverage. \
-Then write the LinkedIn post about it.
+Choose the single best finding for a LinkedIn post aimed at developers and technical \
+professionals. Rank by, in order:
+1. Concrete, measurable results (numbers, benchmarks, before and after).
+2. Practical relevance to developers: something they can use, try, or should know.
+3. Surprise: it changes what people assume is possible or how things are done.
+4. A primary source (the paper or the lab's own page) rather than news coverage.
 
-{rules}
+Return JSON with "source" (the number of the source that best represents the research), \
+"title" (the research title), and "reason" (one sentence on why it was chosen).\
+"""
 
-Return JSON with:
-- "source": the number of the source that best represents the chosen research
-- "title": the research title
-- "post": the post text\
+READ_PROMPT = """\
+Read {url} and write a fact sheet about the research "{title}" for a writer who will \
+explain it to developers. Use only facts stated on the page. Write "not stated" for \
+anything the page does not say.
+
+PUBLISHER: who did the research (lab, university, or authors).
+PROBLEM: what was hard or unsolved before, in plain words.
+METHOD: what they built or did, in plain words, 2 to 4 sentences.
+RESULTS: the 3 to 5 most concrete results, each with its number and what it is compared to.
+AVAILABILITY: whether code, weights, a dataset, a demo, or an API is released, with names.
+LIMITATIONS: caveats, open questions, or conditions the results depend on.
+FOR DEVELOPERS: who could use this and how, based on the page.\
+"""
+
+WRITER_INSTRUCTION = """\
+You ghostwrite LinkedIn posts for a software developer who reads AI research and shares \
+what is worth knowing. The reader is a busy developer or tech professional scrolling a \
+feed. Your posts read like a sharp engineer explaining a paper to a colleague: specific, \
+plain, a little opinionated, never hyped. Use only facts from the material provided; \
+never invent numbers, names, quotes, or claims.\
+"""
+
+POST_GUIDE = """\
+STRUCTURE (blank line between blocks, keep lines short):
+
+Line 1, the hook: the insight, meaning what the result shows or changes, anchored by \
+one number. Not a leaderboard line like "Model X scored 62.5%"; instead something like \
+"On 100 real shell tasks, the model mattered far more than the agent framework." \
+At most 15 words. LinkedIn cuts the post after about 200 characters, so the \
+first two lines must make a developer want to tap "see more". Never open with a question, \
+"Imagine", "What if", or "I'm excited".
+
+Block 2: the problem in 1 to 2 sentences. Why was this hard, or why should a developer care?
+
+Block 3: what they did, in 2 to 3 plain sentences. Explain any technical term in a few words.
+
+Block 4: a line "What stood out to me:" followed by 3 bullets starting with "• ". Each \
+bullet is one specific result or detail, with a number where the facts have one.
+
+Block 5: one honest caveat in one sentence. If the facts list no limitations, take it \
+from the study's scope: what was tested, on what, and what was not. Never write that \
+something was "not stated" or "not provided".
+
+Block 6: your take, in 1 to 2 sentences: what this changes for developers, followed by \
+a concrete action in the imperative (for example "Before swapping agent frameworks, \
+test a stronger model on your own tasks."). Mention released code, weights, datasets, or \
+tools by name if the facts say they exist.
+
+Block 7: one specific question for developers that invites real answers (not "What do \
+you think?" or "Thoughts?").
+
+Last line: 4 or 5 hashtags. Mix 2 broad ones (such as #AI, #MachineLearning, \
+#SoftwareEngineering, #LLM) with 2 or 3 specific to the topic.
+
+CLARITY:
+- At first mention, give every model, tool, benchmark, and organization its full name \
+and owner (for example "OpenAI's GPT-5.6 Sol", not "Sol"). Explain a benchmark in a few \
+words the first time it appears.
+- Every number says what it measures and what it is compared to. The hook must make \
+sense to a developer who has never heard of the benchmark; if a number needs a paragraph \
+of context, do not use it in the hook.
+- Attribute each result to exactly who the facts say produced it.
+
+KEYWORDS: use the 2 or 3 terms people would search for (the technique, the field, the \
+model or tool name) naturally in the first three lines.
+
+STYLE:
+- Plain words a developer uses at work. Sentences under 20 words. Numbers as digits.
+- Confident and specific. Say what the result means; do not just restate it.
+- No Markdown, no bold, no emoji, no em dashes, no links (the link is added separately).
+- Never use: delve, game-changer, game changer, revolutionize, revolutionary, \
+groundbreaking, unlock, unleash, harness, leverage, landscape, realm, tapestry, \
+paradigm shift, cutting-edge, in today's, fast-paced, ever-evolving, rapidly evolving, \
+it's not just, isn't just, buckle up, let that sink in, here's the thing, mind-blowing, \
+supercharge, seamless, elevate, embark, testament, pivotal, "the future of".
+- Do not claim you did the research. You read it and are sharing it.
+- Total length between 900 and 1,500 characters.\
+"""
+
+WRITE_PROMPT = """\
+Research: {title}
+Chosen because: {reason}
+
+Fact sheet:
+{facts}
+
+Write the LinkedIn post.
+
+{guide}
+
+Return JSON with "post": the post text.\
 """
 
 REVISE_PROMPT = """\
@@ -79,24 +162,52 @@ Here is a LinkedIn post draft:
 Rewrite it to follow this feedback: {feedback}
 
 Keep the facts from the draft and do not add new ones. Where the feedback asks for a \
-different length, tone, or structure, the feedback overrides the post rules below.
+different length, tone, or structure, the feedback overrides the guide below.
 
-{rules}
+{guide}
 
 Return JSON with "post": the revised post text.\
 """
 
+CHECK_PROMPT = """\
+Fact sheet:
+{facts}
+
+LinkedIn post:
+{post}
+
+Check every claim in the post against the fact sheet: each number, name, attribution, \
+comparison, and statement about availability. Fix any claim that is wrong, misattributed, \
+or unclear, and remove any claim the fact sheet does not support. Make sure each model, \
+tool, benchmark, and organization is named in full at first mention. Do not add new \
+sentences, and never mention information that is missing or "not stated". Keep \
+everything else, including the structure, length, and wording, as it is.
+
+Return JSON with "post": the corrected post text.\
+"""
 
 PICK_SCHEMA = {
     "type": "OBJECT",
     "properties": {
         "source": {"type": "INTEGER"},
         "title": {"type": "STRING"},
-        "post": {"type": "STRING"},
+        "reason": {"type": "STRING"},
     },
-    "required": ["source", "title", "post"],
+    "required": ["source", "title", "reason"],
 }
-REVISE_SCHEMA = {"type": "OBJECT", "properties": {"post": {"type": "STRING"}}, "required": ["post"]}
+POST_SCHEMA = {"type": "OBJECT", "properties": {"post": {"type": "STRING"}}, "required": ["post"]}
+
+# Phrases that mark text as generic AI writing. The check rewrites a draft that uses them.
+BANNED = [
+    "delve", "game-changer", "game changer", "revolutioniz", "groundbreaking", "unlock",
+    "unleash", "harness", "leverag", "landscape", "realm", "tapestry", "paradigm shift",
+    "cutting-edge", "cutting edge", "in today's", "fast-paced", "ever-evolving",
+    "rapidly evolving", "it's not just", "isn't just", "buckle up", "let that sink in",
+    "here's the thing", "mind-blowing", "supercharge", "seamless", "elevate", "embark",
+    "testament", "pivotal", "the future of", "imagine a world", "what if i told you",
+    "not stated", "not provided", "did not state", "fact sheet", "the findings",
+]
+EMOJI = re.compile("[\U0001F300-\U0001FAFF☀-➿]")
 
 
 @dataclass(frozen=True)
@@ -110,6 +221,7 @@ class Draft:
     title: str
     url: str
     post: str
+    reason: str = ""
 
     @property
     def text(self) -> str:
@@ -158,6 +270,61 @@ def clean_post(post) -> str:
     return post[:MAX_POST_CHARS].rstrip()
 
 
+def problems(post: str) -> list[str]:
+    """Find cliches and format problems that make a post read as generic AI writing."""
+    lower = post.lower()
+    found = [f'remove the phrase "{phrase}"' for phrase in BANNED if phrase in lower]
+    if "—" in post or "–" in post:
+        found.append("replace em dashes and en dashes with periods or commas")
+    if EMOJI.search(post):
+        found.append("remove all emoji")
+    hashtags = re.findall(r"(?<!\w)#\w+", post)
+    if not 3 <= len(hashtags) <= 5:
+        found.append(f"use 4 or 5 hashtags on the last line (it has {len(hashtags)})")
+    if len(post) > 1700:
+        found.append(f"shorten to under 1,500 characters (it has {len(post)})")
+    if len(post) < 700:
+        found.append(f"add specifics to reach at least 900 characters (it has {len(post)})")
+    first_line = post.split("\n", 1)[0]
+    if len(first_line.split()) > 18:
+        found.append("cut the first line to 15 words or fewer")
+    return found
+
+
+async def write_json_post(agent: ResearchAgent, prompt: str) -> str:
+    result = await agent.generate(
+        prompt,
+        {"system_instruction": WRITER_INSTRUCTION, "response_mime_type": "application/json", "response_schema": POST_SCHEMA},
+    )
+    return clean_post(parse_json(result.text).get("post"))
+
+
+async def fact_check(agent: ResearchAgent, post: str, facts: str) -> str:
+    """Correct or remove claims the fact sheet does not support."""
+    try:
+        return await write_json_post(agent, CHECK_PROMPT.format(facts=facts, post=post))
+    except AgentError:
+        return post
+
+
+def canonical_url(url: str) -> str:
+    """Point arXiv links at the paper's main page, which gives LinkedIn a better preview."""
+    match = re.match(r"https://arxiv\.org/(?:html|pdf)/(\d{4}\.\d{4,5})(?:v\d+)?(?:\.pdf)?/?$", url)
+    return f"https://arxiv.org/abs/{match.group(1)}" if match else url
+
+
+async def polish(agent: ResearchAgent, post: str) -> str:
+    """Rewrite once if the post has cliches or format problems."""
+    issues = problems(post)
+    if not issues:
+        return post
+    revised = await write_json_post(agent, REVISE_PROMPT.format(
+        draft=post, feedback="; ".join(issues), guide=POST_GUIDE,
+    ))
+    # Keep the rewrite only if it is an improvement.
+    return revised if len(problems(revised)) < len(issues) else post
+
+
 async def find_research(agent: ResearchAgent, focus: str = "") -> tuple[str, list[WebSource]]:
     today = datetime.date.today()
     prompt = FIND_PROMPT.format(
@@ -177,20 +344,40 @@ async def find_research(agent: ResearchAgent, focus: str = "") -> tuple[str, lis
     return cite(result.text, metadata.grounding_supports), sources
 
 
+async def read_source(agent: ResearchAgent, url: str, title: str, findings: str) -> str:
+    """Read the research page for specifics. Fall back to the search findings if it cannot be read."""
+    try:
+        result = await agent.generate(READ_PROMPT.format(url=url, title=title), {"tools": [{"url_context": {}}]})
+    except AgentError:
+        return findings
+    metadata = result.response.candidates[0].url_context_metadata if result.response else None
+    statuses = [str(item.url_retrieval_status) for item in (metadata.url_metadata or [])] if metadata else []
+    if not any(status.endswith("SUCCESS") for status in statuses):
+        return findings
+    return result.text
+
+
 async def draft_weekly_post(agent: ResearchAgent, focus: str = "") -> Draft:
     findings, sources = await find_research(agent, focus)
     listed = "\n".join(f"[{n}] {source.title} - {source.url}" for n, source in enumerate(sources, 1))
-    result = await agent.generate(
-        PICK_PROMPT.format(findings=findings, sources=listed, rules=POST_RULES),
-        {"system_instruction": PICK_INSTRUCTION, "response_mime_type": "application/json", "response_schema": PICK_SCHEMA},
-    )
-    data = parse_json(result.text)
-    number = data.get("source")
+    pick = parse_json((await agent.generate(
+        PICK_PROMPT.format(findings=findings, sources=listed),
+        {"response_mime_type": "application/json", "response_schema": PICK_SCHEMA},
+    )).text)
+
+    number = pick.get("source")
     if isinstance(number, str) and number.strip().strip("[]").isdecimal():
         number = int(number.strip().strip("[]"))
     if isinstance(number, bool) or not isinstance(number, int) or not 1 <= number <= len(sources):
         raise AgentError("Gemini did not choose one of the search sources. Try again.")
-    return Draft(str(data.get("title") or "").strip(), sources[number - 1].url, clean_post(data.get("post")))
+    url = canonical_url(sources[number - 1].url)
+    title = str(pick.get("title") or "").strip()
+    reason = str(pick.get("reason") or "").strip()
+
+    facts = await read_source(agent, url, title, findings)
+    post = await write_json_post(agent, WRITE_PROMPT.format(title=title, reason=reason, facts=facts, guide=POST_GUIDE))
+    post = await fact_check(agent, post, facts)
+    return Draft(title, url, await polish(agent, post), reason)
 
 
 def split_draft(text: str) -> tuple[str, str]:
@@ -203,18 +390,18 @@ def split_draft(text: str) -> tuple[str, str]:
 
 async def revise_post(agent: ResearchAgent, draft_text: str, feedback: str) -> Draft:
     post, url = split_draft(draft_text)
-    result = await agent.generate(
-        REVISE_PROMPT.format(draft=post, feedback=feedback, rules=POST_RULES),
-        {"system_instruction": PICK_INSTRUCTION, "response_mime_type": "application/json", "response_schema": REVISE_SCHEMA},
-    )
-    return Draft("", url, clean_post(parse_json(result.text).get("post")))
+    revised = await write_json_post(agent, REVISE_PROMPT.format(draft=post, feedback=feedback, guide=POST_GUIDE))
+    return Draft("", url, revised)
 
 
 async def main(args: argparse.Namespace) -> None:
     load_dotenv()
     async with open_agent() as agent:
         draft = await draft_weekly_post(agent, " ".join(args.focus))
-        print(f"Research: {draft.title}\n\n{draft.text}\n\n({len(draft.text)} characters)")
+        print(f"Research: {draft.title}\nWhy: {draft.reason}\n\n{draft.text}\n\n({len(draft.post)} characters)")
+        remaining = problems(draft.post)
+        if remaining:
+            print("Style check:", "; ".join(remaining))
 
 
 if __name__ == "__main__":

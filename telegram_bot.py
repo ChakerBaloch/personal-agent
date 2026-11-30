@@ -8,7 +8,6 @@ import httpx
 from dotenv import load_dotenv
 
 import linkedin
-import share_page
 import weekly
 from agent import AgentError, ResearchAgent, describe_error, open_agent
 from linkedin_scan import ScanError, parse_request, scan_linkedin
@@ -20,7 +19,7 @@ HELP = """\
 /weekly - find this week's most interesting AI and technology research and draft a LinkedIn post about it
 /weekly <focus> - the same, focused on a topic, for example: /weekly robotics
 
-Each draft comes with buttons: Post to LinkedIn, Open in LinkedIn (opens the LinkedIn app's editor with the post filled in, so you can edit it or save it as a draft), Revise, or Discard. Nothing is posted until you confirm.
+Each draft comes with buttons: Post to LinkedIn, Revise, or Discard. Nothing is posted until you confirm.
 
 /linkedin <topic> - see what people are posting on LinkedIn about a topic
 Any other message - research a technical question with Gemini and Microsoft Learn\
@@ -28,7 +27,6 @@ Any other message - research a technical question with Gemini and Microsoft Lear
 
 DRAFT_BUTTONS = {"inline_keyboard": [
     [{"text": "✅ Post to LinkedIn", "callback_data": "post"}],
-    [{"text": "📝 Open in LinkedIn (don't post)", "callback_data": "compose"}],
     [{"text": "✏️ Revise", "callback_data": "revise"}, {"text": "🗑 Discard", "callback_data": "discard"}],
 ]}
 
@@ -218,8 +216,6 @@ async def handle_button(bot: TelegramBot, agent: ResearchAgent, query: dict) -> 
 
     if action == "post":
         await bot.set_buttons(chat_id, message_id, confirm_buttons())
-    elif action == "compose":
-        await send_compose_link(bot, chat_id, message)
     elif action == "back":
         await bot.set_buttons(chat_id, message_id, DRAFT_BUTTONS)
     elif action == "discard":
@@ -237,29 +233,6 @@ async def handle_button(bot: TelegramBot, agent: ResearchAgent, query: dict) -> 
         if not await bot.set_buttons(chat_id, message_id, None):
             return
         await publish(bot, chat_id, message)
-
-
-OPEN_LINK_TEXT = "Open this draft in the LinkedIn app"
-OPEN_NOTE = (
-    "\n\nOn your phone, tap the link, then Share, and choose LinkedIn in the share menu. "
-    "LinkedIn opens its post editor with the draft filled in. Post it from there, or close the editor "
-    "and choose Save as draft. Nothing is published until you do."
-)
-
-
-async def send_compose_link(bot: TelegramBot, chat_id: int, message: dict) -> None:
-    base = share_page.public_base_url()
-    if not base.startswith("https://"):
-        await bot.send(chat_id, "Open in LinkedIn works when the bot runs on Render (it needs a public web address).")
-        return
-    url = share_page.share_url(base, message.get("text", ""))
-    # A text link keeps the long URL out of the visible message.
-    await bot.send(
-        chat_id, OPEN_LINK_TEXT + OPEN_NOTE,
-        entities=[{"type": "text_link", "offset": 0, "length": len(OPEN_LINK_TEXT), "url": url}],
-        link_preview_options={"is_disabled": True},
-        reply_parameters={"message_id": message["message_id"]},
-    )
 
 
 async def publish(bot: TelegramBot, chat_id: int, message: dict) -> None:
@@ -323,7 +296,11 @@ async def handle_message(bot: TelegramBot, agent: ResearchAgent, chat_id: int, m
             reply = "The research search failed. Try again in a moment."
         else:
             print(f"Drafted post about {draft.title!r}.", flush=True)
-            await send_draft(bot, chat_id, draft, f"Research: {draft.title}\nHere is your draft. Review it, then choose below.")
+            await send_draft(bot, chat_id, draft, (
+                f"Research: {draft.title}\n"
+                + (f"Why this one: {draft.reason}\n" if draft.reason else "")
+                + "Review the draft below, then choose Post, Revise, or Discard."
+            ))
             return
         finally:
             typing.cancel()
