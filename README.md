@@ -6,7 +6,7 @@ A Telegram bot that finds the week's most interesting AI and technology research
 
 1. Send `/weekly` to the bot, or `/weekly <focus>` such as `/weekly robotics`.
 2. Gemini searches Google for research published in the past 7 days, preferring papers and research lab announcements, and picks the most interesting finding.
-3. The bot sends a draft with **Post to LinkedIn**, **Revise**, and **Discard** buttons. The draft ends with a `Source:` link that comes from Google's search results, not from the model.
+3. The bot sends a draft with **Post to LinkedIn**, **Open in LinkedIn**, **Revise**, and **Discard** buttons. **Open in LinkedIn** opens LinkedIn's post editor with the text filled in, so you can edit it there and post it or save it as a draft; LinkedIn's API cannot create drafts. The draft ends with a `Source:` link that comes from Google's search results, not from the model.
 4. **Revise** asks what to change. Reply with your feedback, or reply to any draft directly, to get a new draft.
 5. **Post to LinkedIn** asks for confirmation, then publishes exactly the text you reviewed, with a preview card for the research link.
 

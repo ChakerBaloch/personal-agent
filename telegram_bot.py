@@ -3,6 +3,7 @@ import asyncio
 import os
 import secrets
 import sys
+from urllib.parse import quote
 
 import httpx
 from dotenv import load_dotenv
@@ -19,7 +20,7 @@ HELP = """\
 /weekly - find this week's most interesting AI and technology research and draft a LinkedIn post about it
 /weekly <focus> - the same, focused on a topic, for example: /weekly robotics
 
-Each draft comes with buttons: Post to LinkedIn, Revise, or Discard. Nothing is posted until you confirm.
+Each draft comes with buttons: Post to LinkedIn, Open in LinkedIn (to edit or save as a draft there without posting), Revise, or Discard. Nothing is posted until you confirm.
 
 /linkedin <topic> - see what people are posting on LinkedIn about a topic
 Any other message - research a technical question with Gemini and Microsoft Learn\
@@ -27,6 +28,7 @@ Any other message - research a technical question with Gemini and Microsoft Lear
 
 DRAFT_BUTTONS = {"inline_keyboard": [
     [{"text": "✅ Post to LinkedIn", "callback_data": "post"}],
+    [{"text": "📝 Open in LinkedIn (don't post)", "callback_data": "compose"}],
     [{"text": "✏️ Revise", "callback_data": "revise"}, {"text": "🗑 Discard", "callback_data": "discard"}],
 ]}
 
@@ -216,6 +218,8 @@ async def handle_button(bot: TelegramBot, agent: ResearchAgent, query: dict) -> 
 
     if action == "post":
         await bot.set_buttons(chat_id, message_id, confirm_buttons())
+    elif action == "compose":
+        await send_compose_link(bot, chat_id, message)
     elif action == "back":
         await bot.set_buttons(chat_id, message_id, DRAFT_BUTTONS)
     elif action == "discard":
@@ -233,6 +237,29 @@ async def handle_button(bot: TelegramBot, agent: ResearchAgent, query: dict) -> 
         if not await bot.set_buttons(chat_id, message_id, None):
             return
         await publish(bot, chat_id, message)
+
+
+COMPOSE_LINK_TEXT = "Open this draft in LinkedIn"
+COMPOSE_NOTE = (
+    "\n\nIt opens LinkedIn's post editor with the text filled in. Edit it there, then post it, "
+    "or close the editor and choose Save as draft. Nothing is published until you do. "
+    "If your phone opens the LinkedIn app without the text, open the link in a browser instead."
+)
+
+
+def compose_url(text: str) -> str:
+    """LinkedIn's share link that opens the post editor with the text filled in."""
+    return "https://www.linkedin.com/feed/?shareActive=true&text=" + quote(text, safe="")
+
+
+async def send_compose_link(bot: TelegramBot, chat_id: int, message: dict) -> None:
+    # A text link keeps the long URL out of the visible message.
+    await bot.send(
+        chat_id, COMPOSE_LINK_TEXT + COMPOSE_NOTE,
+        entities=[{"type": "text_link", "offset": 0, "length": len(COMPOSE_LINK_TEXT), "url": compose_url(message.get("text", ""))}],
+        link_preview_options={"is_disabled": True},
+        reply_parameters={"message_id": message["message_id"]},
+    )
 
 
 async def publish(bot: TelegramBot, chat_id: int, message: dict) -> None:
