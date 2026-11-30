@@ -20,7 +20,7 @@ from starlette.responses import PlainTextResponse, Response
 from starlette.routing import Route
 
 from agent import describe_error, open_agent
-from telegram_bot import TelegramBot, handle_message
+from telegram_bot import TelegramBot, TelegramError, handle_message
 
 
 load_dotenv()
@@ -68,6 +68,13 @@ async def lifespan(app: Starlette):
         await app.state.bot.request(
             "setWebhook", url=f"{PUBLIC_URL}/telegram", secret_token=SECRET, allowed_updates=["message"]
         )
+        try:
+            await app.state.bot.request("setMyCommands", commands=[
+                {"command": "linkedin", "description": "See what people post on LinkedIn about a topic"},
+                {"command": "help", "description": "Show what the agent can do"},
+            ])
+        except TelegramError as error:
+            print(f"Command menu not updated: {error}", file=sys.stderr, flush=True)
         print(f"Connected to @{profile['username']}. Webhook set to {PUBLIC_URL}/telegram.", flush=True)
 
         worker = asyncio.create_task(research_worker(app))

@@ -39,11 +39,22 @@ Create a **Web Service** from this repository with these settings:
 | Build command | `pip install -r requirements.txt` |
 | Start command | `python webhook_server.py` (Render's default `uvicorn server.main:app --host 0.0.0.0 --port $PORT` also works) |
 | Instance type | Free |
-| Environment variables | `GEMINI_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `PYTHON_VERSION=3.12.9` |
+| Environment variables | `GEMINI_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TAVILY_API_KEY` |
 
 On startup the server registers its webhook using the `RENDER_EXTERNAL_URL` that Render provides. On other hosts, set `WEBHOOK_URL` to the service's public https URL. Telegram allows either a webhook or long polling, so `python telegram_bot.py` stops with HTTP 409 while the webhook is set.
 
-## LinkedIn
+## What people post on LinkedIn
+
+`/linkedin <topic>` in Telegram, or `python linkedin_scan.py <topic>`, summarizes recent public LinkedIn posts and articles about a topic: a snapshot, notable posts, themes, debates, and angles for your own post, with a numbered source link for each.
+
+```text
+/linkedin AI agents in healthcare
+/linkedin week: Microsoft Fabric
+```
+
+LinkedIn's API does not let personal apps read other members' posts, so the scan searches LinkedIn pages that are public on the web through [Tavily](https://tavily.com). Its free plan includes 1,000 searches a month. Add the key as `TAVILY_API_KEY`. The source links come from the search results, and Gemini summarizes only those sources. Edit `SCAN_PROMPT` in [linkedin_scan.py](linkedin_scan.py) to change the digest's sections.
+
+## LinkedIn publishing
 
 1. Create or select an app in the [LinkedIn Developer Portal](https://www.linkedin.com/developers/apps). Enable **Sign In with LinkedIn using OpenID Connect** and **Share on LinkedIn**.
 2. In the app’s **Auth** tab, register `http://localhost:8765/callback` as an authorized redirect URL. Add `LINKEDIN_CLIENT_ID` and `LINKEDIN_CLIENT_SECRET` to `.env`.

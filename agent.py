@@ -97,6 +97,17 @@ class ResearchAgent:
         ]
 
     async def answer(self, question: str) -> ResearchAnswer:
+        async with self.mcp.session() as session:
+            # A dict keeps the Gemini SDK from trying to deepcopy the live MCP session.
+            config: types.GenerateContentConfigDict = {
+                "tools": [session],
+                "system_instruction": SYSTEM_INSTRUCTION,
+                "automatic_function_calling": {"maximum_remote_calls": 6},
+            }
+            return await self.generate(question, config)
+
+    async def generate(self, contents, config: types.GenerateContentConfigDict) -> ResearchAnswer:
+        """Generate with the first candidate model that is available and within quota."""
         if self.candidates is None:
             self.candidates = (
                 [self.model]
@@ -107,29 +118,22 @@ class ResearchAgent:
             raise AgentError("No general-purpose Gemini Flash model found. Use --list-models and set GEMINI_MODEL.")
 
         attempts = []
-        async with self.mcp.session() as session:
-            # A dict keeps the Gemini SDK from trying to deepcopy the live MCP session.
-            config: types.GenerateContentConfigDict = {
-                "tools": [session],
-                "system_instruction": SYSTEM_INSTRUCTION,
-                "automatic_function_calling": {"maximum_remote_calls": 6},
-            }
-            for model in self.candidates:
-                try:
-                    response = await self.gemini.models.generate_content(
-                        model=model, contents=question, config=config
-                    )
-                except errors.APIError as error:
-                    attempts.append(f"{model} returned HTTP {error.code} {error.status or ''}".strip())
-                    if error.code not in FALLBACK_STATUS:
-                        break
-                    continue
+        for model in self.candidates:
+            try:
+                response = await self.gemini.models.generate_content(
+                    model=model, contents=contents, config=config
+                )
+            except errors.APIError as error:
+                attempts.append(f"{model} returned HTTP {error.code} {error.status or ''}".strip())
+                if error.code not in FALLBACK_STATUS:
+                    break
+                continue
 
-                answer = (response.text or "").strip()
-                if not answer:
-                    raise AgentError(f"{model} returned no text answer.")
-                self.candidates = [model, *(name for name in self.candidates if name != model)]
-                return ResearchAnswer(answer, model, successful_tools(response))
+            answer = (response.text or "").strip()
+            if not answer:
+                raise AgentError(f"{model} returned no text answer.")
+            self.candidates = [model, *(name for name in self.candidates if name != model)]
+            return ResearchAnswer(answer, model, successful_tools(response))
 
         raise AgentError("Gemini generation failed. " + ", ".join(attempts))
 

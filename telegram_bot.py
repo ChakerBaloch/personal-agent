@@ -7,7 +7,8 @@ import sys
 import httpx
 from dotenv import load_dotenv
 
-from agent import ResearchAgent, describe_error, open_agent
+from agent import AgentError, ResearchAgent, describe_error, open_agent
+from linkedin_scan import ScanError, parse_request, scan_linkedin
 
 
 class TelegramError(RuntimeError):
@@ -113,10 +114,36 @@ async def serve(bot: TelegramBot, agent: ResearchAgent, allowed_chat_id: int) ->
             await handle_message(bot, agent, chat_id, message)
 
 
+HELP = """\
+Send a technical question to research it with Gemini and Microsoft Learn.
+
+/linkedin <topic> - see what people are posting on LinkedIn about a topic (past month)
+/linkedin week: <topic> - limit to the past day, week, month or year
+
+Example: /linkedin week: AI agents in healthcare\
+"""
+
+
 async def handle_message(bot: TelegramBot, agent: ResearchAgent, chat_id: int, message: str) -> None:
-    command = message.split(maxsplit=1)[0].split("@", maxsplit=1)[0]
+    command, _, argument = message.partition(" ")
+    command = command.split("@", maxsplit=1)[0]
     if command in {"/start", "/help"}:
-        reply = "Send a technical question to research it with Gemini and Microsoft Learn."
+        reply = HELP
+    elif command == "/linkedin":
+        topic, time_range = parse_request(argument)
+        print(f"Scanning LinkedIn ({time_range}): {topic[:60]!r}", flush=True)
+        typing = asyncio.create_task(bot.show_typing(chat_id))
+        try:
+            reply = await scan_linkedin(agent, topic, time_range)
+            print("LinkedIn scan sent.", flush=True)
+        except (ScanError, AgentError) as error:
+            print(error, file=sys.stderr, flush=True)
+            reply = str(error)
+        except Exception as error:
+            print(describe_error(error), file=sys.stderr, flush=True)
+            reply = "The LinkedIn scan failed. Try again in a moment."
+        finally:
+            typing.cancel()
     elif command.startswith("/"):
         return
     else:
