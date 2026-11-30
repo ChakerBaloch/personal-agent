@@ -37,7 +37,7 @@ Create a **Web Service** from this repository with these settings:
 | Setting | Value |
 |---|---|
 | Build command | `pip install -r requirements.txt` |
-| Start command | `python webhook_server.py` |
+| Start command | `python webhook_server.py` (Render's default `uvicorn server.main:app --host 0.0.0.0 --port $PORT` also works) |
 | Instance type | Free |
 | Environment variables | `GEMINI_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `PYTHON_VERSION=3.12.9` |
 
