@@ -18,7 +18,7 @@ python agent.py --verify-mcp
 python agent.py
 ```
 
-With `GEMINI_MODEL` empty, the agent tries the verified Gemini 3.6 Flash model first if available, then other general-purpose Flash models. It tries up to three candidates when Gemini returns a model availability, quota, or temporary server error. Set `GEMINI_MODEL` to use a specific model. The verification command checks that Gemini completed a Microsoft Learn search and returned a Learn link. [Gemini models API](https://aistudio.google.com/api-reference/models), [Microsoft Learn MCP reference](https://learn.microsoft.com/en-us/training/support/mcp-developer-reference)
+With `GEMINI_MODEL` empty, the agent tries the verified Gemini 3.6 Flash model first if available, then other general-purpose Flash models. It tries up to six candidates, including Flash Lite models, when Gemini returns a model availability, quota, or temporary server error. Set `GEMINI_MODEL` to use a specific model. The verification command checks that Gemini completed a Microsoft Learn search and returned a Learn link. [Gemini models API](https://aistudio.google.com/api-reference/models), [Microsoft Learn MCP reference](https://learn.microsoft.com/en-us/training/support/mcp-developer-reference)
 
 ## Telegram
 

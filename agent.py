@@ -16,6 +16,8 @@ from mcp_client import MCPClient
 
 FLASH_MODEL = re.compile(r"gemini-(\d+(?:\.\d+)*)-flash(-lite)?(-preview(?:-[\d-]+)?)?")
 PREFERRED_FLASH_MODEL = "gemini-3.6-flash"
+# Each Flash model has its own quota, so more candidates survive a quota or overload error.
+MAX_CANDIDATES = 6
 RETRYABLE_STATUS = (500, 502, 503, 504)
 FALLBACK_STATUS = (404, 429, *RETRYABLE_STATUS)
 SYSTEM_INSTRUCTION = (
@@ -99,7 +101,7 @@ class ResearchAgent:
             self.candidates = (
                 [self.model]
                 if self.model
-                else flash_model_candidates(await self.list_models())[:3]
+                else flash_model_candidates(await self.list_models())[:MAX_CANDIDATES]
             )
         if not self.candidates:
             raise AgentError("No general-purpose Gemini Flash model found. Use --list-models and set GEMINI_MODEL.")
