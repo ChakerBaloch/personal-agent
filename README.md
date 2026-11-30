@@ -28,6 +28,21 @@ With `GEMINI_MODEL` empty, the agent tries the verified Gemini 3.6 Flash model f
 
 The bot uses long polling and handles questions from the configured private chat. Run one polling process per bot token and keep its webhook inactive. [Telegram Bot API](https://core.telegram.org/bots/api#getupdates)
 
+### Hosting on Render (free)
+
+[webhook_server.py](webhook_server.py) runs the bot as a web service. Telegram delivers each message to `/telegram`, so a free Render web service can sleep while idle and wake when a message arrives. The first reply after a quiet period takes about a minute longer.
+
+Create a **Web Service** from this repository with these settings:
+
+| Setting | Value |
+|---|---|
+| Build command | `pip install -r requirements.txt` |
+| Start command | `python webhook_server.py` |
+| Instance type | Free |
+| Environment variables | `GEMINI_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `PYTHON_VERSION=3.12.9` |
+
+On startup the server registers its webhook using the `RENDER_EXTERNAL_URL` that Render provides. On other hosts, set `WEBHOOK_URL` to the service's public https URL. Telegram allows either a webhook or long polling, so `python telegram_bot.py` stops with HTTP 409 while the webhook is set.
+
 ## LinkedIn
 
 1. Create or select an app in the [LinkedIn Developer Portal](https://www.linkedin.com/developers/apps). Enable **Sign In with LinkedIn using OpenID Connect** and **Share on LinkedIn**.

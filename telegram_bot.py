@@ -109,29 +109,32 @@ async def discover_chat(bot: TelegramBot) -> None:
 
 async def serve(bot: TelegramBot, agent: ResearchAgent, allowed_chat_id: int) -> None:
     async for chat_id, message in bot.messages():
-        if chat_id != allowed_chat_id:
-            continue
-        command = message.split(maxsplit=1)[0].split("@", maxsplit=1)[0]
-        if command in {"/start", "/help"}:
-            reply = "Send a technical question to research it with Gemini and Microsoft Learn."
-        elif command.startswith("/"):
-            continue
-        else:
-            print(f"Researching: {message[:60]!r}", flush=True)
-            typing = asyncio.create_task(bot.show_typing(chat_id))
-            try:
-                result = await agent.answer(message)
-                reply = result.text
-                print(f"Answered with {result.model}.", flush=True)
-            except Exception as error:
-                print(describe_error(error), file=sys.stderr, flush=True)
-                reply = "The research request failed. Try again in a moment."
-            finally:
-                typing.cancel()
+        if chat_id == allowed_chat_id:
+            await handle_message(bot, agent, chat_id, message)
+
+
+async def handle_message(bot: TelegramBot, agent: ResearchAgent, chat_id: int, message: str) -> None:
+    command = message.split(maxsplit=1)[0].split("@", maxsplit=1)[0]
+    if command in {"/start", "/help"}:
+        reply = "Send a technical question to research it with Gemini and Microsoft Learn."
+    elif command.startswith("/"):
+        return
+    else:
+        print(f"Researching: {message[:60]!r}", flush=True)
+        typing = asyncio.create_task(bot.show_typing(chat_id))
         try:
-            await bot.send(chat_id, reply)
-        except TelegramError as error:
-            print(error, file=sys.stderr, flush=True)
+            result = await agent.answer(message)
+            reply = result.text
+            print(f"Answered with {result.model}.", flush=True)
+        except Exception as error:
+            print(describe_error(error), file=sys.stderr, flush=True)
+            reply = "The research request failed. Try again in a moment."
+        finally:
+            typing.cancel()
+    try:
+        await bot.send(chat_id, reply)
+    except TelegramError as error:
+        print(error, file=sys.stderr, flush=True)
 
 
 async def main(discover: bool) -> None:
