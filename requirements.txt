@@ -1,0 +1,4 @@
+google-genai==3.6.1
+mcp==1.30.0
+python-dotenv==1.2.4
+httpx==0.29.0

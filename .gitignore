@@ -1,0 +1,6 @@
+.env
+.venv*/
+__pycache__/
+.linkedin-token.json
+.linkedin-token-*.tmp
+.DS_Store
