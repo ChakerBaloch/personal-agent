@@ -1,6 +1,22 @@
 # Personal Intelligence Agent
 
-The agent answers technical research questions with Gemini and uses Microsoft Learn MCP for Microsoft documentation.
+A Telegram bot that finds the week's most interesting AI and technology research, drafts a LinkedIn post about it with a link to the research, and publishes the post after you review and confirm it.
+
+## Weekly research post
+
+1. Send `/weekly` to the bot, or `/weekly <focus>` such as `/weekly robotics`.
+2. Gemini searches Google for research published in the past 7 days, preferring papers and research lab announcements, and picks the most interesting finding.
+3. The bot sends a draft with **Post to LinkedIn**, **Revise**, and **Discard** buttons. The draft ends with a `Source:` link that comes from Google's search results, not from the model.
+4. **Revise** asks what to change. Reply with your feedback, or reply to any draft directly, to get a new draft.
+5. **Post to LinkedIn** asks for confirmation, then publishes exactly the text you reviewed, with a preview card for the research link.
+
+The draft lives in the Telegram message itself, so the buttons keep working after the host restarts or sleeps. `python weekly.py [focus]` prints a draft in the terminal.
+
+Posting from the bot uses the LinkedIn authorization from `python linkedin.py login`. On a cloud host, run `python linkedin.py copy-token` and paste the token into the host's `LINKEDIN_ACCESS_TOKEN` setting. LinkedIn tokens last about 60 days. Posts are public unless `LINKEDIN_VISIBILITY=connections`.
+
+## Research questions
+
+Any other message is answered with Gemini, using Microsoft Learn MCP for Microsoft documentation.
 
 ## Python 3.12 setup
 
@@ -39,7 +55,7 @@ Create a **Web Service** from this repository with these settings:
 | Build command | `pip install -r requirements.txt` |
 | Start command | `python webhook_server.py` (Render's default `uvicorn server.main:app --host 0.0.0.0 --port $PORT` also works) |
 | Instance type | Free |
-| Environment variables | `GEMINI_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TAVILY_API_KEY` |
+| Environment variables | `GEMINI_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `LINKEDIN_ACCESS_TOKEN`, optional `LINKEDIN_VISIBILITY` and `TAVILY_API_KEY` |
 
 On startup the server registers its webhook using the `RENDER_EXTERNAL_URL` that Render provides. On other hosts, set `WEBHOOK_URL` to the service's public https URL. Telegram allows either a webhook or long polling, so `python telegram_bot.py` stops with HTTP 409 while the webhook is set.
 

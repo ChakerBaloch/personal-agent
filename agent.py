@@ -40,6 +40,7 @@ class ResearchAnswer:
     text: str
     model: str
     tools_used: frozenset[str]
+    response: types.GenerateContentResponse | None = None
 
 
 def flash_model_candidates(names: list[str]) -> list[str]:
@@ -133,7 +134,7 @@ class ResearchAgent:
             if not answer:
                 raise AgentError(f"{model} returned no text answer.")
             self.candidates = [model, *(name for name in self.candidates if name != model)]
-            return ResearchAnswer(answer, model, successful_tools(response))
+            return ResearchAnswer(answer, model, successful_tools(response), response)
 
         raise AgentError("Gemini generation failed. " + ", ".join(attempts))
 

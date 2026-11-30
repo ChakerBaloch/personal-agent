@@ -20,7 +20,7 @@ from starlette.responses import PlainTextResponse, Response
 from starlette.routing import Route
 
 from agent import describe_error, open_agent
-from telegram_bot import TelegramBot, TelegramError, handle_message
+from telegram_bot import ALLOWED_UPDATES, TelegramBot, TelegramError, handle_update
 
 
 load_dotenv()
@@ -43,9 +43,9 @@ def check_config() -> None:
 
 async def research_worker(app: Starlette) -> None:
     while True:
-        chat_id, text = await app.state.queue.get()
+        update = await app.state.queue.get()
         try:
-            await handle_message(app.state.bot, app.state.agent, chat_id, text)
+            await handle_update(app.state.bot, app.state.agent, update, int(CHAT_ID))
         except Exception as error:
             print(f"Message handling failed: {describe_error(error)}", file=sys.stderr, flush=True)
 
@@ -66,10 +66,11 @@ async def lifespan(app: Starlette):
         profile = await app.state.bot.request("getMe")
         # The webhook stays set on shutdown so Telegram keeps waking a sleeping service.
         await app.state.bot.request(
-            "setWebhook", url=f"{PUBLIC_URL}/telegram", secret_token=SECRET, allowed_updates=["message"]
+            "setWebhook", url=f"{PUBLIC_URL}/telegram", secret_token=SECRET, allowed_updates=ALLOWED_UPDATES
         )
         try:
             await app.state.bot.request("setMyCommands", commands=[
+                {"command": "weekly", "description": "Draft a LinkedIn post about this week's AI research"},
                 {"command": "linkedin", "description": "See what people post on LinkedIn about a topic"},
                 {"command": "help", "description": "Show what the agent can do"},
             ])
@@ -99,11 +100,8 @@ async def telegram_update(request: Request) -> Response:
         return Response()
     request.app.state.seen.append(update_id)
 
-    message = update.get("message") or {}
-    chat = message.get("chat") or {}
-    text = (message.get("text") or "").strip()
-    if chat.get("type") == "private" and chat.get("id") == int(CHAT_ID) and text:
-        await request.app.state.queue.put((chat["id"], text))
+    # handle_update ignores anything that is not from your private chat.
+    await request.app.state.queue.put(update)
     return Response()
 
 

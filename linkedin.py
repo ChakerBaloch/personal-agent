@@ -2,6 +2,7 @@ import argparse
 import json
 import os
 import secrets
+import subprocess
 import sys
 import tempfile
 import time
@@ -119,6 +120,10 @@ def save_token(token: str, expires_in: int) -> None:
 
 
 def load_token() -> str:
+    # Cloud hosts have no token file, so they pass the token as an environment variable.
+    env_token = os.getenv("LINKEDIN_ACCESS_TOKEN", "").strip()
+    if env_token:
+        return env_token
     try:
         data = json.loads(TOKEN_PATH.read_text(encoding="utf-8"))
         token = data["access_token"]
@@ -157,17 +162,18 @@ def describe_member(profile: dict) -> str:
 
 
 def publish_post(
-    client: httpx.Client, token: str, member_id: str, text: str, visibility: str
+    client: httpx.Client, token: str, member_id: str, text: str, visibility: str,
+    article_url: str | None = None,
 ) -> str | None:
+    content = {"shareCommentary": {"text": text}, "shareMediaCategory": "NONE"}
+    if article_url:
+        # Attaching the link shows a preview card for the research page.
+        content["shareMediaCategory"] = "ARTICLE"
+        content["media"] = [{"status": "READY", "originalUrl": article_url}]
     payload = {
         "author": f"urn:li:person:{member_id}",
         "lifecycleState": "PUBLISHED",
-        "specificContent": {
-            "com.linkedin.ugc.ShareContent": {
-                "shareCommentary": {"text": text},
-                "shareMediaCategory": "NONE",
-            },
-        },
+        "specificContent": {"com.linkedin.ugc.ShareContent": content},
         "visibility": {"com.linkedin.ugc.MemberNetworkVisibility": visibility.upper()},
     }
     headers = {**auth_headers(token), "X-Restli-Protocol-Version": "2.0.0"}
@@ -177,6 +183,20 @@ def publish_post(
         raise LinkedInError("The publish request timed out or lost its connection. Check your LinkedIn profile before retrying.") from None
     require_status(response, 201, "publish")
     return response.headers.get("X-RestLi-Id")
+
+
+def publish_now(text: str, article_url: str | None = None) -> str:
+    """Publish a post with the saved authorization. Used by the Telegram bot after you confirm."""
+    if not text or len(text) > 3000:
+        raise LinkedInError("LinkedIn post text must be between 1 and 3,000 characters.")
+    visibility = os.getenv("LINKEDIN_VISIBILITY", "public").strip().lower()
+    if visibility not in ("public", "connections"):
+        raise LinkedInError("LINKEDIN_VISIBILITY must be public or connections.")
+    with httpx.Client(timeout=20) as client:
+        token = load_token()
+        profile = member_profile(client, token)
+        post_id = publish_post(client, token, profile["sub"], text, visibility, article_url)
+    return post_id or ""
 
 
 def preview_post(text: str, visibility: str, author: str | None = None) -> None:
@@ -208,6 +228,13 @@ def main(args: argparse.Namespace) -> None:
         if args.command == "status":
             print(f"Connected as {author}.")
             return
+        if args.command == "copy-token":
+            data = json.loads(TOKEN_PATH.read_text(encoding="utf-8"))
+            subprocess.run(["pbcopy"], input=token.encode(), check=True)
+            expires = time.strftime("%Y-%m-%d", time.localtime(data["expires_at"]))
+            print(f"Copied the access token for {author} to the clipboard. It expires on {expires}.")
+            print("Paste it into your host's LINKEDIN_ACCESS_TOKEN setting, then clear the clipboard.")
+            return
 
         preview_post(text, args.visibility, author)
         try:
@@ -226,6 +253,7 @@ if __name__ == "__main__":
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("login", help="Authorize this app with LinkedIn.")
     commands.add_parser("status", help="Verify saved authorization with a profile lookup.")
+    commands.add_parser("copy-token", help="Copy the saved access token to the clipboard for a cloud host (macOS).")
     publish = commands.add_parser("publish", help="Preview and confirm a personal text post.")
     source = publish.add_mutually_exclusive_group(required=True)
     source.add_argument("--text", help="Post text.")
