@@ -241,7 +241,7 @@ async def handle_button(bot: TelegramBot, agent: ResearchAgent, query: dict) -> 
 
 OPEN_LINK_TEXT = "Open this draft in the LinkedIn app"
 OPEN_NOTE = (
-    "\n\nOn your phone, tap the link, then Open in LinkedIn, and choose LinkedIn in the share menu. "
+    "\n\nOn your phone, tap the link, then Share, and choose LinkedIn in the share menu. "
     "LinkedIn opens its post editor with the draft filled in. Post it from there, or close the editor "
     "and choose Save as draft. Nothing is published until you do."
 )

@@ -114,8 +114,17 @@ async def health(request: Request) -> Response:
     return PlainTextResponse("ok")
 
 
+# Google Search Console ownership check: set GOOGLE_SITE_VERIFICATION to the file name
+# Google gives you, such as google1234abcd.html, and the server answers at that path.
+VERIFICATION_FILE = os.getenv("GOOGLE_SITE_VERIFICATION", "").strip()
+
+
+async def site_verification(request: Request) -> Response:
+    return PlainTextResponse(f"google-site-verification: {VERIFICATION_FILE}")
+
+
 app = Starlette(
-    routes=[
+    routes=[*([Route(f"/{VERIFICATION_FILE}", site_verification, methods=["GET"])] if VERIFICATION_FILE else []),
         Route("/", health, methods=["GET", "HEAD"]),
         Route("/telegram", telegram_update, methods=["POST"]),
         Route(share_page.SHARE_PATH, share, methods=["GET"]),

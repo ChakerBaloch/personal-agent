@@ -11,7 +11,7 @@ import base64
 import os
 import zlib
 
-SHARE_PATH = "/share"
+SHARE_PATH = "/draft"
 
 
 def encode_draft(text: str) -> str:
@@ -36,28 +36,28 @@ PAGE = """<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Open in LinkedIn</title>
+<title>Draft post</title>
 <style>
-  :root { color-scheme: light dark; --accent: #0a66c2; }
-  body { font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-         margin: 0; padding: 24px 18px 40px; max-width: 640px; margin-inline: auto; }
+  :root { color-scheme: light dark; }
+  body { font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         margin: 0 auto; padding: 24px 18px 40px; max-width: 640px; }
   h1 { font-size: 20px; margin: 0 0 6px; }
-  p { margin: 0 0 16px; color: #666; }
-  button { display: block; width: 100%; padding: 16px; font-size: 17px; font-weight: 600;
-           color: #fff; background: var(--accent); border: 0; border-radius: 28px; cursor: pointer; }
-  button:active { opacity: .85; }
-  #post { white-space: pre-wrap; border: 1px solid #8884; border-radius: 12px; padding: 14px;
+  p { margin: 0 0 16px; opacity: .75; }
+  button { display: block; width: 100%; padding: 15px; font-size: 17px; font-weight: 600;
+           color: Canvas; background: CanvasText; border: 0; border-radius: 10px; cursor: pointer; }
+  button:active { opacity: .8; }
+  #post { white-space: pre-wrap; border: 1px solid #8884; border-radius: 10px; padding: 14px;
           margin-top: 20px; font-size: 15px; }
-  #note { margin-top: 14px; color: #b45309; }
+  #note { margin-top: 14px; }
   [hidden] { display: none !important; }
 </style>
 </head>
 <body>
-<h1>Open in LinkedIn</h1>
-<p>Tap the button, then choose LinkedIn. LinkedIn opens its post editor with this text filled in.
-Post it from there, or close the editor and choose Save as draft. Nothing is published until you do.</p>
-<button id="share" type="button">Open in LinkedIn</button>
-<div id="note" hidden></div>
+<h1>Your draft post</h1>
+<p>Personal publishing helper for your research bot. Tap Share, then pick the app to send the draft to.
+Nothing is posted from this page.</p>
+<button id="share" type="button">Share…</button>
+<p id="note" hidden></p>
 <div id="post"></div>
 <script>
 const note = document.getElementById("note");
@@ -76,23 +76,19 @@ async function decode(fragment) {
     text = await decode(location.hash.slice(1));
   } catch {
     document.getElementById("share").hidden = true;
-    show("This link is incomplete. Tap the Open in LinkedIn button in Telegram again.");
+    show("This link is incomplete. Open it again from Telegram.");
     return;
   }
   document.getElementById("post").textContent = text;
-
-  const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-  if (!navigator.share || !mobile) {
-    show(mobile
-      ? "This in-app browser cannot open the share menu. Tap the menu (⋯) and choose Open in Safari or Open in Chrome, then tap the button again."
-      : "On a computer, LinkedIn cannot receive shared text. Open this link on your phone, or use Post to LinkedIn in Telegram.");
+  if (!navigator.share) {
+    show("This browser cannot open the share menu. On a phone, open this page in Safari or Chrome.");
   }
   document.getElementById("share").addEventListener("click", async () => {
-    if (!navigator.share) { show(note.textContent || "Open this page in Safari or Chrome on your phone."); return; }
+    if (!navigator.share) return;
     try {
       await navigator.share({ text });
     } catch (error) {
-      if (error.name !== "AbortError") show("The share menu did not open. Open this page in Safari or Chrome, then try again.");
+      if (error.name !== "AbortError") show("The share menu did not open. Try again.");
     }
   });
 })();
