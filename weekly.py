@@ -23,7 +23,8 @@ from dotenv import load_dotenv
 from agent import AgentError, ResearchAgent, describe_error, open_agent
 
 
-SOURCE_PREFIX = "Source: "
+SOURCE_PREFIX = "Read the paper → "
+OLD_SOURCE_PREFIXES = ("Source: ",)
 MAX_POST_CHARS = 2800  # LinkedIn allows 3,000 characters, including the source line.
 
 FIND_PROMPT = """\
@@ -84,60 +85,56 @@ never invent numbers, names, quotes, or claims.\
 """
 
 POST_GUIDE = """\
-STRUCTURE (blank line between blocks, keep lines short):
+Model the post on how top research labs announce results on LinkedIn: short, concrete, \
+and easy for anyone to follow. Plain paragraphs, no bullet lists. Blank line between \
+paragraphs.
 
-Line 1, the hook: the insight, meaning what the result shows or changes, anchored by \
-one number. Not a leaderboard line like "Model X scored 62.5%"; instead something like \
-"On 100 real shell tasks, the model mattered far more than the agent framework." \
-At most 15 words. LinkedIn cuts the post after about 200 characters, so the \
-first two lines must make a developer want to tap "see more". Never open with a question, \
-"Imagine", "What if", or "I'm excited".
+Paragraph 1, the headline: the result and why it is a big deal, in one or two short \
+sentences, anchored by a fact (a number, a record, how long the problem stood, a cost \
+or speed change). Example shape: "After 70 years, the 3D Hadwiger covering conjecture \
+is solved." or "You can now post-train a 7B model on one consumer GPU for under $5."
 
-Block 2: the problem in 1 to 2 sentences. Why was this hard, or why should a developer care?
+Paragraph 2, the analogy: make the problem concrete with an everyday situation (a \
+kitchen, traffic, a library, a team at work, a map) that a non-specialist gets instantly, \
+then connect it to the real numbers from the facts. Never just restate the technical problem. Example \
+shape: "Picture satellites around a planet so every point on the surface is in view. A \
+round Earth needs 4, a cube needs 8, and for general shapes the best bound was 14."
 
-Block 3: what they did, in 2 to 3 plain sentences. Explain any technical term in a few words.
+Paragraph 3, the question and the answer: pose the core question in one plain sentence, \
+then answer it with the main result. Example shape: "How many do you need for any convex \
+shape? The answer: 8 are always enough."
 
-Block 4: a line "What stood out to me:" followed by 3 bullets starting with "• ". Each \
-bullet is one specific result or detail, with a number where the facts have one.
+Paragraph 4, how they did it: who did it and the one key idea that made it work, named \
+and explained in a few plain words, plus how the result was checked if the facts say so.
 
-Block 5: one honest caveat in one sentence. If the facts list no limitations, take it \
-from the study's scope: what was tested, on what, and what was not. Never write that \
-something was "not stated" or "not provided".
+Paragraph 5, for developers: one or two sentences on what this means for people who \
+build software or AI systems, and what they can use or try. Name released code, weights, \
+datasets, or tools if the facts say they exist.
 
-Block 6: your take, in 1 to 2 sentences: what this changes for developers, followed by \
-a concrete action in the imperative (for example "Before swapping agent frameworks, \
-test a stronger model on your own tasks."). Mention released code, weights, datasets, or \
-tools by name if the facts say they exist.
-
-Block 7: one specific question for developers that invites real answers (not "What do \
-you think?" or "Thoughts?").
-
-Last line: 4 or 5 hashtags. Mix 2 broad ones (such as #AI, #MachineLearning, \
-#SoftwareEngineering, #LLM) with 2 or 3 specific to the topic.
+Last line: 3 or 4 hashtags with the terms people search for (such as #AI, #MachineLearning, \
+#SoftwareEngineering, plus 1 or 2 specific to the topic).
 
 CLARITY:
-- At first mention, give every model, tool, benchmark, and organization its full name \
-and owner (for example "OpenAI's GPT-5.6 Sol", not "Sol"). Explain a benchmark in a few \
-words the first time it appears.
-- Every number says what it measures and what it is compared to. The hook must make \
-sense to a developer who has never heard of the benchmark; if a number needs a paragraph \
-of context, do not use it in the hook.
+- Name every model, tool, benchmark, and organization in full at first mention, with \
+its owner (for example "Google DeepMind's Gemini 4", not "the model").
+- Every number says what it measures and what it is compared to.
 - Attribute each result to exactly who the facts say produced it.
-
-KEYWORDS: use the 2 or 3 terms people would search for (the technique, the field, the \
-model or tool name) naturally in the first three lines.
+- Put the 2 or 3 searchable terms (the field, technique, model or tool name) in the \
+first two paragraphs.
 
 STYLE:
-- Plain words a developer uses at work. Sentences under 20 words. Numbers as digits.
-- Confident and specific. Say what the result means; do not just restate it.
-- No Markdown, no bold, no emoji, no em dashes, no links (the link is added separately).
+- Plain words, short sentences, numbers as digits. Warm and confident, never hyped.
+- At most one technical term per paragraph, each explained in a few plain words. Write
+  for a smart developer outside this research area. Headline under 20 words.
+- No Markdown, no bold, no bullets, no em dashes, at most 1 emoji, no links (the link \
+is added separately).
 - Never use: delve, game-changer, game changer, revolutionize, revolutionary, \
-groundbreaking, unlock, unleash, harness, leverage, landscape, realm, tapestry, \
-paradigm shift, cutting-edge, in today's, fast-paced, ever-evolving, rapidly evolving, \
-it's not just, isn't just, buckle up, let that sink in, here's the thing, mind-blowing, \
-supercharge, seamless, elevate, embark, testament, pivotal, "the future of".
-- Do not claim you did the research. You read it and are sharing it.
-- Total length between 900 and 1,500 characters.\
+groundbreaking, unleash, harness, leverage, landscape, realm, tapestry, paradigm shift, \
+cutting-edge, in today's, fast-paced, ever-evolving, rapidly evolving, it's not just, \
+isn't just, buckle up, let that sink in, here's the thing, mind-blowing, supercharge, \
+seamless, elevate, embark, testament, pivotal, "the future of".
+- Do not claim you did the research. You are sharing someone else's work.
+- Total length between 600 and 1,200 characters.\
 """
 
 WRITE_PROMPT = """\
@@ -199,12 +196,12 @@ POST_SCHEMA = {"type": "OBJECT", "properties": {"post": {"type": "STRING"}}, "re
 
 # Phrases that mark text as generic AI writing. The check rewrites a draft that uses them.
 BANNED = [
-    "delve", "game-changer", "game changer", "revolutioniz", "groundbreaking", "unlock",
+    "delve", "game-changer", "game changer", "revolutioniz", "groundbreaking",
     "unleash", "harness", "leverag", "landscape", "realm", "tapestry", "paradigm shift",
     "cutting-edge", "cutting edge", "in today's", "fast-paced", "ever-evolving",
     "rapidly evolving", "it's not just", "isn't just", "buckle up", "let that sink in",
     "here's the thing", "mind-blowing", "supercharge", "seamless", "elevate", "embark",
-    "testament", "pivotal", "the future of", "imagine a world", "what if i told you",
+    "testament", "pivotal", "the future of", "what if i told you",
     "not stated", "not provided", "did not state", "fact sheet", "the findings",
 ]
 EMOJI = re.compile("[\U0001F300-\U0001FAFF☀-➿]")
@@ -276,18 +273,20 @@ def problems(post: str) -> list[str]:
     found = [f'remove the phrase "{phrase}"' for phrase in BANNED if phrase in lower]
     if "—" in post or "–" in post:
         found.append("replace em dashes and en dashes with periods or commas")
-    if EMOJI.search(post):
-        found.append("remove all emoji")
+    if len(EMOJI.findall(post)) > 1:
+        found.append("use at most 1 emoji")
+    if re.search(r"^\s*[•\-*] ", post, re.MULTILINE):
+        found.append("turn the bullet points into short plain paragraphs")
     hashtags = re.findall(r"(?<!\w)#\w+", post)
-    if not 3 <= len(hashtags) <= 5:
-        found.append(f"use 4 or 5 hashtags on the last line (it has {len(hashtags)})")
-    if len(post) > 1700:
-        found.append(f"shorten to under 1,500 characters (it has {len(post)})")
-    if len(post) < 700:
-        found.append(f"add specifics to reach at least 900 characters (it has {len(post)})")
-    first_line = post.split("\n", 1)[0]
-    if len(first_line.split()) > 18:
-        found.append("cut the first line to 15 words or fewer")
+    if not 3 <= len(hashtags) <= 4:
+        found.append(f"use 3 or 4 hashtags on the last line (it has {len(hashtags)})")
+    if len(post) > 1400:
+        found.append(f"shorten to under 1,200 characters (it has {len(post)})")
+    if len(post) < 500:
+        found.append(f"add specifics to reach at least 600 characters (it has {len(post)})")
+    first_paragraph = post.split("\n\n", 1)[0]
+    if len(first_paragraph.split()) > 35:
+        found.append("cut the first paragraph to one or two short sentences")
     return found
 
 
@@ -382,7 +381,10 @@ async def draft_weekly_post(agent: ResearchAgent, focus: str = "") -> Draft:
 
 def split_draft(text: str) -> tuple[str, str]:
     """Split draft message text into (post, source URL)."""
-    post, separator, url = text.rpartition(f"\n\n{SOURCE_PREFIX}")
+    for prefix in (SOURCE_PREFIX, *OLD_SOURCE_PREFIXES):
+        post, separator, url = text.rpartition(f"\n\n{prefix}")
+        if separator:
+            break
     if not separator or not url.strip().startswith("https://"):
         raise AgentError("That message is not a draft from /weekly.")
     return post.strip(), url.strip()
