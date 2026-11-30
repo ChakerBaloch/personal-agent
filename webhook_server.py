@@ -16,9 +16,10 @@ import uvicorn
 from dotenv import load_dotenv
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import PlainTextResponse, Response
+from starlette.responses import HTMLResponse, PlainTextResponse, Response
 from starlette.routing import Route
 
+import share_page
 from agent import describe_error, open_agent
 from telegram_bot import ALLOWED_UPDATES, TelegramBot, TelegramError, handle_update
 
@@ -105,6 +106,10 @@ async def telegram_update(request: Request) -> Response:
     return Response()
 
 
+async def share(request: Request) -> Response:
+    return HTMLResponse(share_page.PAGE, headers={"Referrer-Policy": "no-referrer", "Cache-Control": "no-store"})
+
+
 async def health(request: Request) -> Response:
     return PlainTextResponse("ok")
 
@@ -113,6 +118,7 @@ app = Starlette(
     routes=[
         Route("/", health, methods=["GET", "HEAD"]),
         Route("/telegram", telegram_update, methods=["POST"]),
+        Route(share_page.SHARE_PATH, share, methods=["GET"]),
     ],
     lifespan=lifespan,
 )

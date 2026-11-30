@@ -8,6 +8,7 @@ import httpx
 from dotenv import load_dotenv
 
 import linkedin
+import share_page
 import weekly
 from agent import AgentError, ResearchAgent, describe_error, open_agent
 from linkedin_scan import ScanError, parse_request, scan_linkedin
@@ -19,7 +20,7 @@ HELP = """\
 /weekly - find this week's most interesting AI and technology research and draft a LinkedIn post about it
 /weekly <focus> - the same, focused on a topic, for example: /weekly robotics
 
-Each draft comes with buttons: Post to LinkedIn, Open in LinkedIn (copy the post into LinkedIn's editor to edit or save as a draft), Revise, or Discard. Nothing is posted until you confirm.
+Each draft comes with buttons: Post to LinkedIn, Open in LinkedIn (opens the LinkedIn app's editor with the post filled in, so you can edit it or save it as a draft), Revise, or Discard. Nothing is posted until you confirm.
 
 /linkedin <topic> - see what people are posting on LinkedIn about a topic
 Any other message - research a technical question with Gemini and Microsoft Learn\
@@ -238,34 +239,24 @@ async def handle_button(bot: TelegramBot, agent: ResearchAgent, query: dict) -> 
         await publish(bot, chat_id, message)
 
 
-# LinkedIn's API cannot create drafts and its editor link no longer accepts prefilled
-# text, so the bot hands over the post as a tap-to-copy block plus a link to the editor.
-COMPOSE_URL = "https://www.linkedin.com/feed/?shareActive=true"
-COMPOSE_STEPS = [
-    ("1. Tap the post below to copy it.\n2. ", None),
-    ("Open LinkedIn's post editor", COMPOSE_URL),
-    (" and paste it.\n3. Edit it if you like, then post it, or close the editor and choose "
-     "Save as draft. Nothing is published until you do.\n\n", None),
-]
-
-
-def utf16_len(text: str) -> int:
-    """Telegram measures entity offsets in UTF-16 code units."""
-    return len(text.encode("utf-16-le")) // 2
+OPEN_LINK_TEXT = "Open this draft in the LinkedIn app"
+OPEN_NOTE = (
+    "\n\nOn your phone, tap the link, then Open in LinkedIn, and choose LinkedIn in the share menu. "
+    "LinkedIn opens its post editor with the draft filled in. Post it from there, or close the editor "
+    "and choose Save as draft. Nothing is published until you do."
+)
 
 
 async def send_compose_link(bot: TelegramBot, chat_id: int, message: dict) -> None:
-    post = message.get("text", "")
-    text, entities = "", []
-    for part, url in COMPOSE_STEPS:
-        if url:
-            entities.append({"type": "text_link", "offset": utf16_len(text), "length": utf16_len(part), "url": url})
-        text += part
-    # A code block shows a copy button in Telegram, and tapping it copies the whole post.
-    entities.append({"type": "pre", "offset": utf16_len(text), "length": utf16_len(post), "language": "LinkedIn post"})
-    text += post
+    base = share_page.public_base_url()
+    if not base.startswith("https://"):
+        await bot.send(chat_id, "Open in LinkedIn works when the bot runs on Render (it needs a public web address).")
+        return
+    url = share_page.share_url(base, message.get("text", ""))
+    # A text link keeps the long URL out of the visible message.
     await bot.send(
-        chat_id, text, entities=entities,
+        chat_id, OPEN_LINK_TEXT + OPEN_NOTE,
+        entities=[{"type": "text_link", "offset": 0, "length": len(OPEN_LINK_TEXT), "url": url}],
         link_preview_options={"is_disabled": True},
         reply_parameters={"message_id": message["message_id"]},
     )
