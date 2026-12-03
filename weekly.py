@@ -220,8 +220,10 @@ Review this draft before it is published, as an independent critical software en
 Score the draft as given from 0 to 10 on each criterion of the quality framework:
 {criteria}
 
-Then write a revised post that fixes the weaknesses. The revision uses only facts from \
-the source material and follows this format guide:
+Then write a revised post that fixes the weaknesses. LinkedIn readers skim, so keep the \
+revision within the length in the format guide: make room for a clearer explanation by \
+cutting weaker sentences, never by making the post longer. The revision uses only facts \
+from the source material and follows this format guide:
 
 {guide}
 
