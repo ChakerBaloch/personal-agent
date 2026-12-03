@@ -11,6 +11,7 @@ from dotenv import load_dotenv
 from google import genai
 from google.genai import errors, types
 
+import skills
 
 FLASH_MODEL = re.compile(r"gemini-(\d+(?:\.\d+)*)-flash(-lite)?(-preview(?:-[\d-]+)?)?")
 PREFERRED_FLASH_MODEL = "gemini-3.6-flash"
@@ -21,7 +22,8 @@ FALLBACK_STATUS = (404, 429, *RETRYABLE_STATUS)
 SYSTEM_INSTRUCTION = (
     "You are a personal technical research agent. "
     "Use Google Search to check facts. "
-    "Provide accurate answers and original source links. Never invent information."
+    "Provide accurate answers and original source links. Never invent information.\n\n"
+    + skills.compose(skills.SIMPLIFICATION, skills.AUDIENCE, skills.EVIDENCE)
 )
 
 

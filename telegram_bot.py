@@ -254,7 +254,8 @@ async def publish(bot: TelegramBot, chat_id: int, message: dict) -> None:
 
 
 async def send_draft(bot: TelegramBot, chat_id: int, draft: weekly.Draft, heading: str) -> None:
-    await bot.send(chat_id, heading)
+    # The review notes go in their own message so the draft message holds only the post.
+    await bot.send(chat_id, f"{heading}\n\n{draft.report()}")
     await bot.send(chat_id, draft.text, reply_markup=DRAFT_BUTTONS)
 
 
@@ -284,7 +285,7 @@ async def handle_message(bot: TelegramBot, agent: ResearchAgent, chat_id: int, m
     elif command == "/weekly":
         focus = argument.strip()
         print(f"Finding weekly research{f' on {focus!r}' if focus else ''}.", flush=True)
-        await bot.send(chat_id, "Searching this week's AI and technology research. This takes about a minute.")
+        await bot.send(chat_id, "Searching this week's AI and technology research, then writing and reviewing a draft. This takes 1 to 3 minutes.")
         typing = asyncio.create_task(bot.show_typing(chat_id))
         try:
             draft = await weekly.draft_weekly_post(agent, focus)

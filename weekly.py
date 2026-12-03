@@ -2,10 +2,17 @@
 
 1. Find: Gemini searches Google for recent research, favoring work developers can act on.
 2. Pick: Gemini chooses one finding from the sources Google returned.
-3. Read: Gemini reads the chosen page and writes a fact sheet of specifics.
+3. Read: Gemini reads the chosen page and writes a fact sheet that answers the engineering
+   questions (problem, why old approaches struggle, mechanism, trade-offs) with evidence.
 4. Write: Gemini writes the post from the fact sheet, following the style guide.
-5. Fact-check: every claim is checked against the fact sheet and fixed or removed.
+5. Verify: the post is compared with the fact sheet for changed meanings, unsupported or
+   exaggerated claims, and lost qualifications, which are fixed or removed.
 6. Style check: the post is scanned for AI cliches and format problems, and rewritten once if needed.
+7. Review: an independent critical review scores the post on the quality framework. A post
+   that fails gets the reviewer's revision, which is verified and reviewed again.
+8. Visual: Gemini decides whether a diagram would explain the idea better than text.
+
+Each step loads its instructions from the skills in skills/ (see skills.py).
 
 The link in the post is always one of the Google sources, never a URL the model typed.
 """
@@ -20,6 +27,7 @@ from dataclasses import dataclass
 import httpx
 from dotenv import load_dotenv
 
+import skills
 from agent import AgentError, ResearchAgent, describe_error, open_agent
 
 
@@ -68,12 +76,21 @@ explain it to developers. Use only facts stated on the page. Write "not stated" 
 anything the page does not say.
 
 PUBLISHER: who did the research (lab, university, or authors).
-PROBLEM: what was hard or unsolved before, in plain words.
-METHOD: what they built or did, in plain words, 2 to 4 sentences.
-RESULTS: the 3 to 5 most concrete results, each with its number and what it is compared to.
+SOURCE TYPE: preprint, peer-reviewed paper, official lab page, or other.
+CENTRAL ARGUMENT: the main claim of the work, in one sentence.
+PROBLEM: what problem it solves and why it matters, in plain words.
+WHY EXISTING APPROACHES STRUGGLE: what earlier methods do and where they fall short.
+METHOD: how the solution works, in plain words, 2 to 4 sentences.
+KEY ENGINEERING DECISIONS: the design choices that make it work, and why they help, as \
+the page explains them.
+RESULTS: the 3 to 5 most concrete results. For each give the number, what it measures, \
+the baseline it is compared to, and the benchmark, task, or conditions.
+EVIDENCE STRENGTH: which claims are backed by experiments and which are the authors' \
+interpretation or speculation.
+LIMITATIONS AND TRADE-OFFS: caveats, assumptions, open questions, or conditions the \
+results depend on.
 AVAILABILITY: whether code, weights, a dataset, a demo, or an API is released, with names.
-LIMITATIONS: caveats, open questions, or conditions the results depend on.
-FOR DEVELOPERS: who could use this and how, based on the page.\
+FOR DEVELOPERS: where engineers could apply this, based on the page.\
 """
 
 WRITER_INSTRUCTION = """\
@@ -96,7 +113,9 @@ is solved." or "You can now post-train a 7B model on one consumer GPU for under 
 
 Paragraph 2, the analogy: make the problem concrete with an everyday situation (a \
 kitchen, traffic, a library, a team at work, a map) that a non-specialist gets instantly, \
-then connect it to the real numbers from the facts. Never just restate the technical problem. Example \
+then connect it to the real numbers from the facts. Use an analogy only if it maps \
+accurately to the problem; otherwise use a concrete example. Never just restate the \
+technical problem. Example \
 shape: "Picture satellites around a planet so every point on the surface is in view. A \
 round Earth needs 4, a cube needs 8, and for general shapes the best bound was 14."
 
@@ -105,7 +124,8 @@ then answer it with the main result. Example shape: "How many do you need for an
 shape? The answer: 8 are always enough."
 
 Paragraph 4, how they did it: who did it and the one key idea that made it work, named \
-and explained in a few plain words, plus how the result was checked if the facts say so.
+and explained in a few plain words, and why it works where earlier approaches struggled. \
+Add how the result was checked, and its main limitation or trade-off, if the facts say so.
 
 Paragraph 5, for developers: one or two sentences on what this means for people who \
 build software or AI systems, and what they can use or try. Name released code, weights, \
@@ -166,21 +186,65 @@ different length, tone, or structure, the feedback overrides the guide below.
 Return JSON with "post": the revised post text.\
 """
 
-CHECK_PROMPT = """\
-Fact sheet:
+VERIFY_PROMPT = """\
+Source material:
 {facts}
 
 LinkedIn post:
 {post}
 
-Check every claim in the post against the fact sheet: each number, name, attribution, \
-comparison, and statement about availability. Fix any claim that is wrong, misattributed, \
-or unclear, and remove any claim the fact sheet does not support. Make sure each model, \
-tool, benchmark, and organization is named in full at first mention. Do not add new \
-sentences, and never mention information that is missing or "not stated". Keep \
-everything else, including the structure, length, and wording, as it is.
+Compare the post with the source material. List every problem: changed meanings, \
+unsupported claims or conclusions, exaggerated results, results generalized beyond their \
+tested scope, causation implied from correlation, unfair comparisons, missing essential \
+limitations or conditions, and lost technical nuances. Also flag any model, tool, \
+benchmark, or organization not named in full at first mention.
 
-Return JSON with "post": the corrected post text.\
+Then correct the post: fix or remove each problem claim and restore essential \
+qualifications. Do not add facts the source material does not contain, and never mention \
+information that is missing or "not stated". Keep everything else, including the \
+structure, length, and wording, as it is.
+
+Return JSON with "issues" (short descriptions of the problems found, empty if none) and \
+"post" (the corrected post text).\
+"""
+
+REVIEW_PROMPT = """\
+Source material:
+{facts}
+
+LinkedIn post draft:
+{post}
+{feedback}
+Review this draft before it is published, as an independent critical software engineer.
+
+Score the draft as given from 0 to 10 on each criterion of the quality framework:
+{criteria}
+
+Then write a revised post that fixes the weaknesses. The revision uses only facts from \
+the source material and follows this format guide:
+
+{guide}
+
+Return JSON with "weaknesses" (list), "improvements" (list), "scores" (an object with a \
+number for each criterion key), "verdict" ("publish", "revise", or "reject"), and \
+"revised_post" (the revised post text).\
+"""
+
+VISUAL_PROMPT = """\
+Source material:
+{facts}
+
+LinkedIn post:
+{post}
+
+Decide whether one diagram would explain the central idea of this post better than the \
+text does. If it would not, set "needed" to false and leave the other fields empty. If it \
+would, design it using only relationships stated in the source material.
+
+Return JSON with "needed" (true or false), "kind" (architecture, data flow, agentic \
+workflow, feedback loop, bottleneck, or before and after), "purpose" (one sentence), \
+"diagram" (a Mermaid flowchart with 3 to 8 nodes and short, meaningful labels), and \
+"alt_text" (one sentence describing the diagram).\
 """
 
 PICK_SCHEMA = {
@@ -193,6 +257,61 @@ PICK_SCHEMA = {
     "required": ["source", "title", "reason"],
 }
 POST_SCHEMA = {"type": "OBJECT", "properties": {"post": {"type": "STRING"}}, "required": ["post"]}
+STRING_LIST = {"type": "ARRAY", "items": {"type": "STRING"}}
+VERIFY_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {"issues": STRING_LIST, "post": {"type": "STRING"}},
+    "required": ["issues", "post"],
+}
+REVIEW_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "weaknesses": STRING_LIST,
+        "improvements": STRING_LIST,
+        "scores": {
+            "type": "OBJECT",
+            "properties": {key: {"type": "NUMBER"} for key in skills.QUALITY_CRITERIA},
+            "required": list(skills.QUALITY_CRITERIA),
+        },
+        "verdict": {"type": "STRING", "enum": ["publish", "revise", "reject"]},
+        "revised_post": {"type": "STRING"},
+    },
+    "required": ["weaknesses", "improvements", "scores", "verdict", "revised_post"],
+}
+VISUAL_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "needed": {"type": "BOOLEAN"},
+        "kind": {"type": "STRING"},
+        "purpose": {"type": "STRING"},
+        "diagram": {"type": "STRING"},
+        "alt_text": {"type": "STRING"},
+    },
+    "required": ["needed"],
+}
+
+# Each step's instruction: the role plus the skills that step applies.
+WRITE_INSTRUCTION = WRITER_INSTRUCTION + "\n\n" + skills.compose(
+    skills.SIMPLIFICATION, skills.AUDIENCE, skills.REASONING, skills.INTENT,
+)
+READ_INSTRUCTION = (
+    "You prepare accurate research notes for a technical writer.\n\n"
+    + skills.compose(skills.REASONING, skills.EVIDENCE)
+)
+VERIFY_INSTRUCTION = (
+    "You are a fact checker for technical posts. You correct the post; you do not restyle it.\n\n"
+    + skills.compose(skills.INTENT, skills.EVIDENCE)
+)
+REVIEW_INSTRUCTION = (
+    "You are an independent reviewer for technical LinkedIn posts.\n\n"
+    + skills.compose(
+        skills.REVIEW, skills.INTENT, skills.EVIDENCE, skills.REASONING,
+        skills.SIMPLIFICATION, skills.AUDIENCE,
+    )
+)
+VISUAL_INSTRUCTION = (
+    "You design technical diagrams for LinkedIn posts.\n\n" + skills.compose(skills.VISUALIZATION)
+)
 
 # Phrases that mark text as generic AI writing. The check rewrites a draft that uses them.
 BANNED = [
@@ -214,15 +333,63 @@ class WebSource:
 
 
 @dataclass(frozen=True)
+class Review:
+    scores: dict
+    verdict: str
+    weaknesses: list[str]
+    improvements: list[str]
+    revised_post: str
+
+    @property
+    def score(self) -> float:
+        return skills.weighted_score(self.scores)
+
+    @property
+    def passed(self) -> bool:
+        return self.verdict == "publish" and skills.passes(self.scores)
+
+    def summary(self) -> str:
+        status = "passed" if self.passed else "below the bar"
+        scores = " · ".join(
+            f"{label.split()[0]} {skills.clamp_score(self.scores.get(key)):g}"
+            for key, (label, _) in skills.QUALITY_CRITERIA.items()
+        )
+        lines = [f"Quality {self.score:.1f}/10 ({status}, reviewer verdict: {self.verdict})", scores]
+        if self.weaknesses:
+            lines += ["Remaining weaknesses:", *(f"- {item}" for item in self.weaknesses[:3])]
+        return "\n".join(lines)
+
+
+@dataclass(frozen=True)
+class Visual:
+    kind: str
+    purpose: str
+    diagram: str
+    alt_text: str
+
+    def summary(self) -> str:
+        return f"Suggested diagram ({self.kind}): {self.purpose}\n\n{self.diagram}\n\nAlt text: {self.alt_text}"
+
+
+@dataclass(frozen=True)
 class Draft:
     title: str
     url: str
     post: str
     reason: str = ""
+    review: Review | None = None
+    visual: Visual | None = None
 
     @property
     def text(self) -> str:
         return f"{self.post}\n\n{SOURCE_PREFIX}{self.url}"
+
+    def report(self) -> str:
+        """The review and visual notes shown to the author, never posted."""
+        parts = [self.review.summary() if self.review else "Quality review unavailable for this draft."]
+        if self.visual:
+            parts.append(self.visual.summary())
+        return "\n\n".join(parts)
 
 
 def cite(text: str, supports) -> str:
@@ -290,20 +457,90 @@ def problems(post: str) -> list[str]:
     return found
 
 
-async def write_json_post(agent: ResearchAgent, prompt: str) -> str:
+async def generate_json(agent: ResearchAgent, prompt: str, instruction: str, schema: dict) -> dict:
     result = await agent.generate(
         prompt,
-        {"system_instruction": WRITER_INSTRUCTION, "response_mime_type": "application/json", "response_schema": POST_SCHEMA},
+        {"system_instruction": instruction, "response_mime_type": "application/json", "response_schema": schema},
     )
-    return clean_post(parse_json(result.text).get("post"))
+    return parse_json(result.text)
 
 
-async def fact_check(agent: ResearchAgent, post: str, facts: str) -> str:
-    """Correct or remove claims the fact sheet does not support."""
+async def write_json_post(agent: ResearchAgent, prompt: str) -> str:
+    return clean_post((await generate_json(agent, prompt, WRITE_INSTRUCTION, POST_SCHEMA)).get("post"))
+
+
+def string_list(value) -> list[str]:
+    return [str(item).strip() for item in value if str(item).strip()] if isinstance(value, list) else []
+
+
+async def verify(agent: ResearchAgent, post: str, facts: str) -> str:
+    """Fix changed meanings, unsupported claims, and lost qualifications against the source."""
     try:
-        return await write_json_post(agent, CHECK_PROMPT.format(facts=facts, post=post))
+        data = await generate_json(agent, VERIFY_PROMPT.format(facts=facts, post=post), VERIFY_INSTRUCTION, VERIFY_SCHEMA)
+        return clean_post(data.get("post"))
     except AgentError:
         return post
+
+
+async def review_post(agent: ResearchAgent, post: str, facts: str, feedback: str = "") -> Review | None:
+    """Critical editorial review, scored on the quality framework."""
+    prompt = REVIEW_PROMPT.format(
+        facts=facts, post=post, guide=POST_GUIDE, criteria=skills.criteria_list(),
+        feedback=f"\nThe author asked for this change, so respect it: {feedback}\n" if feedback else "",
+    )
+    try:
+        data = await generate_json(agent, prompt, REVIEW_INSTRUCTION, REVIEW_SCHEMA)
+    except AgentError:
+        return None
+    scores = data.get("scores") if isinstance(data.get("scores"), dict) else {}
+    verdict = data.get("verdict") if data.get("verdict") in ("publish", "revise", "reject") else "revise"
+    revised = data.get("revised_post")
+    return Review(
+        scores={key: skills.clamp_score(scores.get(key)) for key in skills.QUALITY_CRITERIA},
+        verdict=verdict,
+        weaknesses=string_list(data.get("weaknesses")),
+        improvements=string_list(data.get("improvements")),
+        revised_post=revised.strip() if isinstance(revised, str) else "",
+    )
+
+
+async def suggest_visual(agent: ResearchAgent, post: str, facts: str) -> Visual | None:
+    """A diagram only when it explains the idea better than text."""
+    try:
+        data = await generate_json(agent, VISUAL_PROMPT.format(facts=facts, post=post), VISUAL_INSTRUCTION, VISUAL_SCHEMA)
+    except AgentError:
+        return None
+    diagram = str(data.get("diagram") or "").strip()
+    if data.get("needed") is not True or not diagram:
+        return None
+    return Visual(
+        kind=str(data.get("kind") or "diagram").strip(),
+        purpose=str(data.get("purpose") or "").strip(),
+        diagram=diagram,
+        alt_text=str(data.get("alt_text") or "").strip(),
+    )
+
+
+async def finish(agent: ResearchAgent, post: str, facts: str, feedback: str = "") -> tuple[str, Review | None, Visual | None]:
+    """Verify, style-check, and review. A post that fails review gets one reviewed revision.
+
+    The diagram suggestion runs alongside each review, since both only read the post.
+    """
+    post = await polish(agent, await verify(agent, post, facts))
+    review, visual = await asyncio.gather(review_post(agent, post, facts, feedback), suggest_visual(agent, post, facts))
+    if review is None or review.passed or not review.revised_post:
+        return post, review, visual
+    try:
+        candidate = await polish(agent, await verify(agent, clean_post(review.revised_post), facts))
+    except AgentError:
+        return post, review, visual
+    second, second_visual = await asyncio.gather(
+        review_post(agent, candidate, facts, feedback), suggest_visual(agent, candidate, facts),
+    )
+    # Keep the revision only if the reviewer scores it at least as high.
+    if second is not None and second.score >= review.score:
+        return candidate, second, second_visual
+    return post, review, visual
 
 
 def canonical_url(url: str) -> str:
@@ -346,7 +583,10 @@ async def find_research(agent: ResearchAgent, focus: str = "") -> tuple[str, lis
 async def read_source(agent: ResearchAgent, url: str, title: str, findings: str) -> str:
     """Read the research page for specifics. Fall back to the search findings if it cannot be read."""
     try:
-        result = await agent.generate(READ_PROMPT.format(url=url, title=title), {"tools": [{"url_context": {}}]})
+        result = await agent.generate(
+            READ_PROMPT.format(url=url, title=title),
+            {"tools": [{"url_context": {}}], "system_instruction": READ_INSTRUCTION},
+        )
     except AgentError:
         return findings
     metadata = result.response.candidates[0].url_context_metadata if result.response else None
@@ -375,8 +615,8 @@ async def draft_weekly_post(agent: ResearchAgent, focus: str = "") -> Draft:
 
     facts = await read_source(agent, url, title, findings)
     post = await write_json_post(agent, WRITE_PROMPT.format(title=title, reason=reason, facts=facts, guide=POST_GUIDE))
-    post = await fact_check(agent, post, facts)
-    return Draft(title, url, await polish(agent, post), reason)
+    post, review, visual = await finish(agent, post, facts)
+    return Draft(title, url, post, reason, review, visual)
 
 
 def split_draft(text: str) -> tuple[str, str]:
@@ -393,7 +633,10 @@ def split_draft(text: str) -> tuple[str, str]:
 async def revise_post(agent: ResearchAgent, draft_text: str, feedback: str) -> Draft:
     post, url = split_draft(draft_text)
     revised = await write_json_post(agent, REVISE_PROMPT.format(draft=post, feedback=feedback, guide=POST_GUIDE))
-    return Draft("", url, revised)
+    # The draft message holds no fact sheet, so the previous draft is the source of facts.
+    facts = f"Previous draft of the post, the only source of facts:\n{post}"
+    revised, review, visual = await finish(agent, revised, facts, feedback)
+    return Draft("", url, revised, review=review, visual=visual)
 
 
 async def main(args: argparse.Namespace) -> None:
@@ -401,6 +644,7 @@ async def main(args: argparse.Namespace) -> None:
     async with open_agent() as agent:
         draft = await draft_weekly_post(agent, " ".join(args.focus))
         print(f"Research: {draft.title}\nWhy: {draft.reason}\n\n{draft.text}\n\n({len(draft.post)} characters)")
+        print(f"\n{draft.report()}")
         remaining = problems(draft.post)
         if remaining:
             print("Style check:", "; ".join(remaining))

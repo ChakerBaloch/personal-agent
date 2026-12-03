@@ -14,6 +14,21 @@ The draft lives in the Telegram message itself, so the buttons keep working afte
 
 Posting from the bot uses the LinkedIn authorization from `python linkedin.py login`. On a cloud host, run `python linkedin.py copy-token` and paste the token into the host's `LINKEDIN_ACCESS_TOKEN` setting. LinkedIn tokens last about 60 days. Posts are public unless `LINKEDIN_VISIBILITY=connections`.
 
+## Skills
+
+Each step of the agent loads instructions from the skills in [skills/](skills/), composed by [skills.py](skills.py). Edit a skill file to change how every step that uses it behaves.
+
+| Step | Skills |
+|---|---|
+| Read the research page | Engineering reasoning, evidence verification |
+| Write and revise the post | Technical simplification, audience-aware communication, engineering reasoning, original intent preservation |
+| Verify the post against the source | Original intent preservation, evidence verification |
+| Review before you see it | Critical editorial review, plus the writing and evidence skills |
+| Suggest a diagram | Technical visualization |
+| Answer questions | Technical simplification, audience-aware communication, evidence verification |
+
+The review scores each draft on the quality framework in [skills.py](skills.py): intent 20%, accuracy 20%, clarity 20%, engineering depth 15%, originality 10%, evidence 10%, presentation 5%. A draft passes at 8.0/10 with intent and accuracy at 8 or above. A draft that fails gets the reviewer's revision, which is verified against the source and reviewed again, and is kept only if it scores at least as high. The bot shows the scores, remaining weaknesses, and any suggested diagram (as Mermaid text) in a message before the draft. These notes are never posted.
+
 ## Research questions
 
 Any other message is answered with Gemini, using Google Search for sources.
