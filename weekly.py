@@ -3,8 +3,7 @@
 1. Find: Gemini searches Google for recent research, favoring work developers can act on.
 2. Pick: Gemini chooses one finding from the sources Google returned.
 3. Read: Gemini reads the chosen page and writes a fact sheet of specifics.
-4. Write: Gemini writes the post from the fact sheet, following the editorial playbook
-   (LINKEDIN_EDITORIAL_PLAYBOOK.md), which is its standing instruction for every draft.
+4. Write: Gemini writes the post from the fact sheet, following the style guide.
 5. Fact-check: every claim is checked against the fact sheet and fixed or removed.
 6. Style check: the post is scanned for AI cliches and format problems, and rewritten once if needed.
 
@@ -17,7 +16,6 @@ import json
 import re
 import sys
 from dataclasses import dataclass
-from pathlib import Path
 
 import httpx
 from dotenv import load_dotenv
@@ -28,7 +26,6 @@ from agent import AgentError, ResearchAgent, describe_error, open_agent
 SOURCE_PREFIX = "Read the paper → "
 OLD_SOURCE_PREFIXES = ("Source: ",)
 MAX_POST_CHARS = 2800  # LinkedIn allows 3,000 characters, including the source line.
-PLAYBOOK_PATH = Path(__file__).with_name("LINKEDIN_EDITORIAL_PLAYBOOK.md")
 
 FIND_PROMPT = """\
 Today is {today}. Search the web for the most interesting AI and technology research \
@@ -71,81 +68,73 @@ explain it to developers. Use only facts stated on the page. Write "not stated" 
 anything the page does not say.
 
 PUBLISHER: who did the research (lab, university, or authors).
-SOURCE TYPE: preprint, peer-reviewed paper, official lab page, or other; and the date.
-PROBLEM: what was hard or unsolved before, and why it matters, in plain words.
-EXISTING APPROACH: how it was done before and its weakness.
-METHOD: what is new and the mechanism that makes it work, in plain words, 2 to 4 sentences.
-RESULTS: the 3 to 5 most concrete results. For each give the metric and units, the \
-benchmark or task, the model or version, the baseline it is compared to, and the \
-conditions. Say whether results are reported by the authors or independently replicated, \
-and whether they come from simulation or real deployment.
+PROBLEM: what was hard or unsolved before, in plain words.
+METHOD: what they built or did, in plain words, 2 to 4 sentences.
+RESULTS: the 3 to 5 most concrete results, each with its number and what it is compared to.
 AVAILABILITY: whether code, weights, a dataset, a demo, or an API is released, with names.
-LIMITATIONS: caveats, assumptions, open questions, or conditions the results depend on.
+LIMITATIONS: caveats, open questions, or conditions the results depend on.
 FOR DEVELOPERS: who could use this and how, based on the page.\
 """
 
-PIPELINE_NOTE = """\
-
-
-## How this pipeline applies the playbook
-
-The pipeline does the research, keeps the verified source link, sends the draft to the \
-author on Telegram for approval, and publishes only what the author approves. It cannot \
-render images, so do not describe or promise a visual. The source link is added after the \
-post, so do not include URLs. Return only the JSON each request asks for; the playbook's \
-structured output contract is handled by the pipeline. The fact sheet is the only \
-evidence: do not add facts from memory.\
+WRITER_INSTRUCTION = """\
+You ghostwrite LinkedIn posts for a software developer who reads AI research and shares \
+what is worth knowing. The reader is a busy developer or tech professional scrolling a \
+feed. Your posts read like a sharp engineer explaining a paper to a colleague: specific, \
+plain, a little opinionated, never hyped. Use only facts from the material provided; \
+never invent numbers, names, quotes, or claims.\
 """
 
-
-def load_playbook() -> str:
-    try:
-        return PLAYBOOK_PATH.read_text(encoding="utf-8").strip()
-    except OSError:
-        raise SystemExit(f"Missing {PLAYBOOK_PATH.name}. The post writer needs the editorial playbook.") from None
-
-
-WRITER_INSTRUCTION = load_playbook() + PIPELINE_NOTE
-
 POST_GUIDE = """\
-Follow the editorial playbook. In short:
+Model the post on how top research labs announce results on LinkedIn: short, concrete, \
+and easy for anyone to follow. Plain paragraphs, no bullet lists. Blank line between \
+paragraphs.
 
-Pick one central takeaway and one useful engineering insight. Consider three distinct \
-angles and use the strongest accurate one. Do not just paraphrase the abstract.
+Paragraph 1, the headline: the result and why it is a big deal, in one or two short \
+sentences, anchored by a fact (a number, a record, how long the problem stood, a cost \
+or speed change). Example shape: "After 70 years, the 3D Hadwiger covering conjecture \
+is solved." or "You can now post-train a 7B model on one consumer GPU for under $5."
 
-Opening: the first two lines state a concrete problem, finding, contrast, or question \
-that makes sense on its own, and name the subject early. Specific, never hyped.
+Paragraph 2, the analogy: make the problem concrete with an everyday situation (a \
+kitchen, traffic, a library, a team at work, a map) that a non-specialist gets instantly, \
+then connect it to the real numbers from the facts. Never just restate the technical problem. Example \
+shape: "Picture satellites around a planet so every point on the surface is in view. A \
+round Earth needs 4, a cube needs 8, and for general shapes the best bound was 14."
 
-Choose a structure that fits the story. A reliable default: hook, context (stakes and \
-the existing limitation), mechanism in plain language with a concrete example, the \
-strongest result with its scope and conditions, a practical implication or trade-off or \
-open question, and a useful takeaway. Vary openings and endings from post to post.
+Paragraph 3, the question and the answer: pose the core question in one plain sentence, \
+then answer it with the main result. Example shape: "How many do you need for any convex \
+shape? The answer: 8 are always enough."
 
-Explain in three layers: intuition in ordinary words, the mechanism, and why it matters \
-and under what conditions. Define unfamiliar terms at first use and expand uncommon \
-acronyms. An analogy is optional and only if it maps accurately to the mechanism.
+Paragraph 4, how they did it: who did it and the one key idea that made it work, named \
+and explained in a few plain words, plus how the result was checked if the facts say so.
+
+Paragraph 5, for developers: one or two sentences on what this means for people who \
+build software or AI systems, and what they can use or try. Name released code, weights, \
+datasets, or tools if the facts say they exist.
+
+Last line: 3 or 4 hashtags with the terms people search for (such as #AI, #MachineLearning, \
+#SoftwareEngineering, plus 1 or 2 specific to the topic).
 
 CLARITY:
 - Name every model, tool, benchmark, and organization in full at first mention, with \
-its owner.
-- Every number says what it measures, the baseline, and the conditions.
-- Attribute results to who reported them. Keep qualifications such as preprint, \
-simulation only, or author-reported. Label your own deductions as interpretation.
+its owner (for example "Google DeepMind's Gemini 4", not "the model").
+- Every number says what it measures and what it is compared to.
+- Attribute each result to exactly who the facts say produced it.
+- Put the 2 or 3 searchable terms (the field, technique, model or tool name) in the \
+first two paragraphs.
 
 STYLE:
-- 150 to 250 words, about 900 to 1,800 characters. Short paragraphs of 1 to 3 \
-sentences with a blank line between them.
-- Bullets only for 2 to 4 genuinely parallel items. No Markdown, no bold, no headings, \
-no em dashes, at most 1 emoji, no links (the link is added separately).
-- 0 to 3 relevant hashtags at the end, or none.
-- No calls to like, comment, follow, or share. End with a question only if it invites \
-real technical discussion.
-- Never use: delve, game-changer, revolutionize, groundbreaking, unleash, harness, \
-leverage, landscape, realm, tapestry, paradigm shift, cutting-edge, in today's, \
-fast-paced, ever-evolving, it's not just, buckle up, let that sink in, here's the thing, \
-mind-blowing, supercharge, seamless, elevate, embark, testament, pivotal, "the future of", \
-"this changes the game", "the future is here", "nobody is talking about this".
-- Do not claim the author did, tested, or used the research. No invented anecdotes.\
+- Plain words, short sentences, numbers as digits. Warm and confident, never hyped.
+- At most one technical term per paragraph, each explained in a few plain words. Write
+  for a smart developer outside this research area. Headline under 20 words.
+- No Markdown, no bold, no bullets, no em dashes, at most 1 emoji, no links (the link \
+is added separately).
+- Never use: delve, game-changer, game changer, revolutionize, revolutionary, \
+groundbreaking, unleash, harness, leverage, landscape, realm, tapestry, paradigm shift, \
+cutting-edge, in today's, fast-paced, ever-evolving, rapidly evolving, it's not just, \
+isn't just, buckle up, let that sink in, here's the thing, mind-blowing, supercharge, \
+seamless, elevate, embark, testament, pivotal, "the future of".
+- Do not claim you did the research. You are sharing someone else's work.
+- Total length between 600 and 1,200 characters.\
 """
 
 WRITE_PROMPT = """\
@@ -170,8 +159,7 @@ Here is a LinkedIn post draft:
 Rewrite it to follow this feedback: {feedback}
 
 Keep the facts from the draft and do not add new ones. Where the feedback asks for a \
-different length, tone, or structure, the feedback overrides the guide below. Feedback \
-never overrides factual accuracy or the qualifications on a result.
+different length, tone, or structure, the feedback overrides the guide below.
 
 {guide}
 
@@ -187,9 +175,7 @@ LinkedIn post:
 
 Check every claim in the post against the fact sheet: each number, name, attribution, \
 comparison, and statement about availability. Fix any claim that is wrong, misattributed, \
-or unclear, and remove any claim the fact sheet does not support. Do not let the post \
-make the evidence sound stronger than the fact sheet: keep conditions, baselines, and \
-qualifications such as preprint, simulation, or author-reported. Make sure each model, \
+or unclear, and remove any claim the fact sheet does not support. Make sure each model, \
 tool, benchmark, and organization is named in full at first mention. Do not add new \
 sentences, and never mention information that is missing or "not stated". Keep \
 everything else, including the structure, length, and wording, as it is.
@@ -216,7 +202,6 @@ BANNED = [
     "rapidly evolving", "it's not just", "isn't just", "buckle up", "let that sink in",
     "here's the thing", "mind-blowing", "supercharge", "seamless", "elevate", "embark",
     "testament", "pivotal", "the future of", "what if i told you",
-    "changes the game", "the future is here", "nobody is talking about",
     "not stated", "not provided", "did not state", "fact sheet", "the findings",
 ]
 EMOJI = re.compile("[\U0001F300-\U0001FAFF☀-➿]")
@@ -290,19 +275,18 @@ def problems(post: str) -> list[str]:
         found.append("replace em dashes and en dashes with periods or commas")
     if len(EMOJI.findall(post)) > 1:
         found.append("use at most 1 emoji")
-    bullets = re.findall(r"^\s*[•\-*] ", post, re.MULTILINE)
-    if len(bullets) > 4:
-        found.append(f"use at most 4 bullets, only for parallel items (it has {len(bullets)})")
+    if re.search(r"^\s*[•\-*] ", post, re.MULTILINE):
+        found.append("turn the bullet points into short plain paragraphs")
     hashtags = re.findall(r"(?<!\w)#\w+", post)
-    if len(hashtags) > 3:
-        found.append(f"use at most 3 hashtags (it has {len(hashtags)})")
-    if len(post) > 2000:
-        found.append(f"shorten to under 1,800 characters (it has {len(post)})")
-    if len(post) < 700:
-        found.append(f"add the mechanism and evidence to reach about 900 characters (it has {len(post)})")
+    if not 3 <= len(hashtags) <= 4:
+        found.append(f"use 3 or 4 hashtags on the last line (it has {len(hashtags)})")
+    if len(post) > 1400:
+        found.append(f"shorten to under 1,200 characters (it has {len(post)})")
+    if len(post) < 500:
+        found.append(f"add specifics to reach at least 600 characters (it has {len(post)})")
     first_paragraph = post.split("\n\n", 1)[0]
     if len(first_paragraph.split()) > 35:
-        found.append("cut the opening to one or two short sentences")
+        found.append("cut the first paragraph to one or two short sentences")
     return found
 
 
