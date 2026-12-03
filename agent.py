@@ -11,8 +11,6 @@ from dotenv import load_dotenv
 from google import genai
 from google.genai import errors, types
 
-from mcp_client import MCPClient
-
 
 FLASH_MODEL = re.compile(r"gemini-(\d+(?:\.\d+)*)-flash(-lite)?(-preview(?:-[\d-]+)?)?")
 PREFERRED_FLASH_MODEL = "gemini-3.6-flash"
@@ -22,12 +20,8 @@ RETRYABLE_STATUS = (500, 502, 503, 504)
 FALLBACK_STATUS = (404, 429, *RETRYABLE_STATUS)
 SYSTEM_INSTRUCTION = (
     "You are a personal technical research agent. "
-    "Use Microsoft Learn tools for questions about Microsoft technologies and APIs. "
+    "Use Google Search to check facts. "
     "Provide accurate answers and original source links. Never invent information."
-)
-VERIFY_PROMPT = (
-    "Call microsoft_docs_search with the query 'Azure Blob Storage introduction'. "
-    "Using the search result, give a one-sentence definition and include the Microsoft Learn URL."
 )
 
 
@@ -79,13 +73,12 @@ def describe_error(error: Exception) -> str:
         return f"{error.request.url.host} returned HTTP {error.response.status_code}"
     if isinstance(error, ExceptionGroup):
         return " | ".join(describe_error(child) for child in error.exceptions)
-    return f"{type(error).__name__} while contacting Gemini or Microsoft Learn"
+    return f"{type(error).__name__} while contacting Gemini"
 
 
 class ResearchAgent:
     def __init__(self, gemini, model: str | None = None):
         self.gemini = gemini
-        self.mcp = MCPClient("microsoft-learn")
         self.model = model
         self.candidates: list[str] | None = None
 
@@ -98,14 +91,10 @@ class ResearchAgent:
         ]
 
     async def answer(self, question: str) -> ResearchAnswer:
-        async with self.mcp.session() as session:
-            # A dict keeps the Gemini SDK from trying to deepcopy the live MCP session.
-            config: types.GenerateContentConfigDict = {
-                "tools": [session],
-                "system_instruction": SYSTEM_INSTRUCTION,
-                "automatic_function_calling": {"maximum_remote_calls": 6},
-            }
-            return await self.generate(question, config)
+        return await self.generate(question, {
+            "tools": [{"google_search": {}}],
+            "system_instruction": SYSTEM_INSTRUCTION,
+        })
 
     async def generate(self, contents, config: types.GenerateContentConfigDict) -> ResearchAnswer:
         """Generate with the first candidate model that is available and within quota."""
@@ -165,14 +154,6 @@ async def main(args: argparse.Namespace) -> None:
             for name in await agent.list_models():
                 print(name)
             return
-        if args.verify_mcp:
-            result = await agent.answer(VERIFY_PROMPT)
-            if "microsoft_docs_search" not in result.tools_used:
-                raise AgentError(f"{result.model} did not complete a Microsoft Learn search.")
-            if "https://learn.microsoft.com/" not in result.text:
-                raise AgentError(f"{result.model} completed the search but omitted the Microsoft Learn URL.")
-            print(f"Verified {result.model} with microsoft_docs_search.\n\n{result.text}")
-            return
 
         print("Personal Intelligence Agent")
         print("Type 'exit' to quit.\n")
@@ -192,10 +173,8 @@ async def main(args: argparse.Namespace) -> None:
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Research with Gemini and Microsoft Learn.")
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--list-models", action="store_true", help="List available Gemini generation models.")
-    mode.add_argument("--verify-mcp", action="store_true", help="Verify a live Gemini tool call to Microsoft Learn.")
+    parser = argparse.ArgumentParser(description="Research with Gemini and Google Search.")
+    parser.add_argument("--list-models", action="store_true", help="List available Gemini generation models.")
     try:
         asyncio.run(main(parser.parse_args()))
     except KeyboardInterrupt:

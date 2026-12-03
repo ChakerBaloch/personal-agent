@@ -22,7 +22,7 @@ HELP = """\
 Each draft comes with buttons: Post to LinkedIn, Revise, or Discard. Nothing is posted until you confirm.
 
 /linkedin <topic> - see what people are posting on LinkedIn about a topic
-Any other message - research a technical question with Gemini and Microsoft Learn\
+Any other message - research a technical question with Gemini and Google Search\
 """
 
 DRAFT_BUTTONS = {"inline_keyboard": [
